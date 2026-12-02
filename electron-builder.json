@@ -1,0 +1,52 @@
+{
+  "productName": "Fontastic",
+  "appId": "com.fontastic.app",
+  "copyright": "Copyright © 2026 Fontastic Contributors",
+  "directories": {
+    "output": "release"
+  },
+  "electronDist": "node_modules/electron/dist",
+  "files": [
+    "out/**/*",
+    "assets/**/*",
+    "package.json",
+    "!node_modules/.cache/**/*"
+  ],
+  "asar": true,
+  "asarUnpack": [
+    "node_modules/better-sqlite3/**/*",
+    "node_modules/koffi/**/*"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "assets/icon.ico",
+    "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Fontastic",
+    "menuCategory": "Fontastic",
+    "runAfterFinish": true,
+    "license": "LICENSE",
+    "deleteAppDataOnUninstall": false,
+    "uninstallDisplayName": "Fontastic"
+  },
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "TheGandabherunda",
+      "repo": "Fontastic",
+      "releaseType": "release"
+    }
+  ]
+}

@@ -1,0 +1,437 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AppSettings, FontFilters } from '@shared/types';
+
+let dbInstance: Database.Database | null = null;
+let currentDbPath: string | null = null;
+
+export function getDbPath(): string {
+  if (process.env.FONTASTIC_DB_PATH) {
+    return process.env.FONTASTIC_DB_PATH;
+  }
+  return path.join(
+    process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+    'Fontastic',
+    'database.sqlite'
+  );
+}
+
+export function getDb(customPath?: string): Database.Database {
+  const targetPath = customPath || getDbPath();
+  if (dbInstance && currentDbPath === targetPath) {
+    return dbInstance;
+  }
+  if (dbInstance) {
+    dbInstance.close();
+    dbInstance = null;
+  }
+
+  if (targetPath !== ':memory:') {
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  }
+
+  const db = new Database(targetPath);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.pragma('busy_timeout = 5000');
+
+  dbInstance = db;
+  currentDbPath = targetPath;
+  return db;
+}
+
+export function closeDb(): void {
+  if (dbInstance) {
+    dbInstance.close();
+    dbInstance = null;
+    currentDbPath = null;
+  }
+}
+
+const MIGRATIONS: Array<(db: Database.Database) => void> = [
+  // v1: Base schema
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS source_folders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        path TEXT NOT NULL UNIQUE,
+        is_system INTEGER NOT NULL DEFAULT 0,
+        read_only INTEGER NOT NULL DEFAULT 0,
+        added_at TEXT NOT NULL DEFAULT (datetime('now')),
+        last_scanned_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS fonts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_folder_id INTEGER NOT NULL,
+        file_path TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        face_index INTEGER NOT NULL DEFAULT 0,
+        file_size INTEGER NOT NULL,
+        mtime TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        family TEXT NOT NULL,
+        subfamily TEXT NOT NULL,
+        full_name TEXT,
+        postscript_name TEXT,
+        weight INTEGER,
+        width INTEGER,
+        italic INTEGER NOT NULL DEFAULT 0,
+        is_variable INTEGER NOT NULL DEFAULT 0,
+        axes TEXT,
+        glyph_count INTEGER,
+        foundry TEXT,
+        license TEXT,
+        designer TEXT,
+        copyright TEXT,
+        version_str TEXT,
+        features TEXT,
+        languages TEXT,
+        is_corrupt INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT,
+        is_google_font INTEGER NOT NULL DEFAULT 0,
+        google_family TEXT,
+        installed_in_windows INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (source_folder_id) REFERENCES source_folders(id) ON DELETE CASCADE,
+        UNIQUE (source_folder_id, file_path, face_index)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_fonts_family ON fonts(family);
+      CREATE INDEX IF NOT EXISTS idx_fonts_hash ON fonts(content_hash);
+      CREATE INDEX IF NOT EXISTS idx_fonts_corrupt ON fonts(is_corrupt);
+      CREATE INDEX IF NOT EXISTS idx_fonts_folder ON fonts(source_folder_id);
+
+      CREATE TABLE IF NOT EXISTS collections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        parent_id INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (parent_id) REFERENCES collections(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS collection_fonts (
+        collection_id INTEGER NOT NULL,
+        font_id INTEGER NOT NULL,
+        added_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (collection_id, font_id),
+        FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE,
+        FOREIGN KEY (font_id) REFERENCES fonts(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS favorites (
+        font_id INTEGER PRIMARY KEY,
+        added_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (font_id) REFERENCES fonts(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS activation_state (
+        font_id INTEGER PRIMARY KEY,
+        cache_path TEXT,
+        activated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        reactivate_on_launch INTEGER NOT NULL DEFAULT 1,
+        FOREIGN KEY (font_id) REFERENCES fonts(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS tags (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        color TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS font_tags (
+        font_id INTEGER NOT NULL,
+        tag_id INTEGER NOT NULL,
+        added_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (font_id, tag_id),
+        FOREIGN KEY (font_id) REFERENCES fonts(id) ON DELETE CASCADE,
+        FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_font_tags_font ON font_tags(font_id);
+      CREATE INDEX IF NOT EXISTS idx_font_tags_tag ON font_tags(tag_id);
+    `);
+  },
+  // v2: Upgrade legacy pre-existing DBs from Kilo Code scaffold if needed
+  (db) => {
+    const columns = db.prepare(`PRAGMA table_info(fonts)`).all() as Array<{ name: string }>;
+    const colNames = new Set(columns.map((c) => c.name));
+    const fkRows = db.prepare(`PRAGMA foreign_key_list(fonts)`).all() as Array<{
+      on_delete: string;
+    }>;
+    const needsRebuild =
+      !colNames.has('face_index') || fkRows.some((fk) => fk.on_delete.toUpperCase() !== 'CASCADE');
+
+    if (needsRebuild) {
+      db.pragma('foreign_keys = OFF');
+      db.exec(`
+        CREATE TABLE fonts_v2 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          source_folder_id INTEGER NOT NULL,
+          file_path TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          face_index INTEGER NOT NULL DEFAULT 0,
+          file_size INTEGER NOT NULL,
+          mtime TEXT NOT NULL,
+          content_hash TEXT NOT NULL,
+          family TEXT NOT NULL,
+          subfamily TEXT NOT NULL,
+          full_name TEXT,
+          postscript_name TEXT,
+          weight INTEGER,
+          width INTEGER,
+          italic INTEGER NOT NULL DEFAULT 0,
+          is_variable INTEGER NOT NULL DEFAULT 0,
+          axes TEXT,
+          glyph_count INTEGER,
+          foundry TEXT,
+          license TEXT,
+          designer TEXT,
+          copyright TEXT,
+          version_str TEXT,
+          features TEXT,
+          languages TEXT,
+          is_corrupt INTEGER NOT NULL DEFAULT 0,
+          error_message TEXT,
+          is_google_font INTEGER NOT NULL DEFAULT 0,
+          google_family TEXT,
+          installed_in_windows INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (source_folder_id) REFERENCES source_folders(id) ON DELETE CASCADE,
+          UNIQUE (source_folder_id, file_path, face_index)
+        );
+        INSERT INTO fonts_v2 (
+          id, source_folder_id, file_path, file_name, file_size, mtime, content_hash,
+          family, subfamily, full_name, postscript_name, weight, width, italic,
+          is_variable, axes, glyph_count, foundry, license, features, languages,
+          is_corrupt, error_message, created_at, updated_at
+        )
+        SELECT
+          id, source_folder_id, file_path, file_name, file_size, mtime, content_hash,
+          family, subfamily, full_name, postscript_name, weight, width, italic,
+          is_variable, axes, glyph_count, foundry, license, features, languages,
+          is_corrupt, error_message, created_at, updated_at
+        FROM fonts;
+        DROP TABLE fonts;
+        ALTER TABLE fonts_v2 RENAME TO fonts;
+        CREATE INDEX IF NOT EXISTS idx_fonts_family ON fonts(family);
+        CREATE INDEX IF NOT EXISTS idx_fonts_hash ON fonts(content_hash);
+        CREATE INDEX IF NOT EXISTS idx_fonts_corrupt ON fonts(is_corrupt);
+        CREATE INDEX IF NOT EXISTS idx_fonts_folder ON fonts(source_folder_id);
+      `);
+      db.pragma('foreign_keys = ON');
+    }
+
+    const actCols = db.prepare(`PRAGMA table_info(activation_state)`).all() as Array<{
+      name: string;
+    }>;
+    if (!actCols.some((c) => c.name === 'cache_path')) {
+      db.exec(`ALTER TABLE activation_state ADD COLUMN cache_path TEXT`);
+    }
+  },
+  // v3: Settings & Google Fonts cache
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS google_fonts_cache (
+        family TEXT PRIMARY KEY,
+        category TEXT NOT NULL DEFAULT 'sans-serif',
+        subsets TEXT NOT NULL DEFAULT '[]',
+        variants TEXT NOT NULL DEFAULT '[]',
+        axes TEXT NOT NULL DEFAULT '[]',
+        designer TEXT NOT NULL DEFAULT '',
+        license TEXT NOT NULL DEFAULT 'OFL',
+        popularity INTEGER NOT NULL DEFAULT 9999,
+        cached_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_fonts_weight ON fonts(weight);
+      CREATE INDEX IF NOT EXISTS idx_fonts_variable ON fonts(is_variable);
+      CREATE INDEX IF NOT EXISTS idx_fonts_italic ON fonts(italic);
+    `);
+  },
+];
+
+export function runMigrations(customPath?: string): number {
+  const db = getDb(customPath);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+
+  const row = db.prepare(`SELECT MAX(version) AS v FROM schema_migrations`).get() as {
+    v: number | null;
+  };
+  let current = row?.v || 0;
+
+  // Handle legacy DBs that had 13 individual SQL-string migrations in schema_migrations
+  if (current > MIGRATIONS.length) {
+    const txReset = db.transaction(() => {
+      db.exec(`DELETE FROM schema_migrations`);
+      db.prepare(`INSERT INTO schema_migrations (version) VALUES (1)`).run();
+    });
+    txReset();
+    current = 1;
+  }
+
+  for (let i = current + 1; i <= MIGRATIONS.length; i++) {
+    const migrate = MIGRATIONS[i - 1];
+    const tx = db.transaction(() => {
+      migrate(db);
+      db.prepare(`INSERT INTO schema_migrations (version) VALUES (?)`).run(i);
+    });
+    tx();
+  }
+
+  const finalRow = db.prepare(`SELECT MAX(version) AS v FROM schema_migrations`).get() as {
+    v: number | null;
+  };
+  return finalRow?.v || 0;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'system',
+  reactivateOnLaunch: true,
+  deactivateOnQuit: false,
+  onboardingCompleted: false,
+  checkUpdatesOnStartup: false,
+};
+
+export function getSettings(db: Database.Database): AppSettings {
+  const rows = db.prepare(`SELECT key, value FROM settings`).all() as Array<{
+    key: string;
+    value: string;
+  }>;
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    theme: (map.get('theme') as AppSettings['theme']) || DEFAULT_SETTINGS.theme,
+    reactivateOnLaunch: map.has('reactivateOnLaunch')
+      ? map.get('reactivateOnLaunch') === 'true'
+      : DEFAULT_SETTINGS.reactivateOnLaunch,
+    deactivateOnQuit: map.has('deactivateOnQuit')
+      ? map.get('deactivateOnQuit') === 'true'
+      : DEFAULT_SETTINGS.deactivateOnQuit,
+    onboardingCompleted: map.has('onboardingCompleted')
+      ? map.get('onboardingCompleted') === 'true'
+      : DEFAULT_SETTINGS.onboardingCompleted,
+    checkUpdatesOnStartup: map.has('checkUpdatesOnStartup')
+      ? map.get('checkUpdatesOnStartup') === 'true'
+      : DEFAULT_SETTINGS.checkUpdatesOnStartup,
+  };
+}
+
+export function updateSettings(db: Database.Database, partial: Partial<AppSettings>): AppSettings {
+  const upsert = db.prepare(`
+    INSERT INTO settings (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `);
+  const tx = db.transaction(() => {
+    for (const [k, v] of Object.entries(partial)) {
+      if (v !== undefined) {
+        upsert.run(k, String(v));
+      }
+    }
+  });
+  tx();
+  return getSettings(db);
+}
+
+export function buildFontQuery(
+  filters: Partial<FontFilters> = {},
+  options: { countOnly?: boolean } = {}
+): { sql: string; params: unknown[] } {
+  const joins: string[] = [];
+  const conditions: string[] = ['f.is_corrupt = 0'];
+  const params: unknown[] = [];
+
+  if (filters.collectionId != null) {
+    joins.push('INNER JOIN collection_fonts cf ON cf.font_id = f.id');
+    conditions.push('cf.collection_id = ?');
+    params.push(filters.collectionId);
+  }
+  if (filters.tagId != null) {
+    joins.push('INNER JOIN font_tags ft ON ft.font_id = f.id');
+    conditions.push('ft.tag_id = ?');
+    params.push(filters.tagId);
+  }
+  if (filters.favoritesOnly) {
+    joins.push('INNER JOIN favorites fav ON fav.font_id = f.id');
+  }
+  if (filters.activatedOnly) {
+    joins.push('INNER JOIN activation_state act ON act.font_id = f.id');
+  }
+  if (filters.duplicatesOnly) {
+    conditions.push(
+      'f.content_hash IN (SELECT content_hash FROM fonts WHERE is_corrupt = 0 GROUP BY content_hash HAVING COUNT(*) > 1)'
+    );
+  }
+  if (filters.folderId != null) {
+    conditions.push('f.source_folder_id = ?');
+    params.push(filters.folderId);
+  }
+  if (filters.search && filters.search.trim() !== '') {
+    const term = `%${filters.search.trim()}%`;
+    conditions.push(
+      '(f.family LIKE ? OR f.subfamily LIKE ? OR f.full_name LIKE ? OR f.postscript_name LIKE ? OR f.foundry LIKE ?)'
+    );
+    params.push(term, term, term, term, term);
+  }
+  if (filters.style && filters.style !== '') {
+    conditions.push('f.subfamily LIKE ?');
+    params.push(`%${filters.style}%`);
+  }
+  if (filters.weight != null) {
+    conditions.push('f.weight = ?');
+    params.push(filters.weight);
+  }
+  if (filters.width != null) {
+    conditions.push('f.width = ?');
+    params.push(filters.width);
+  }
+  if (filters.italic !== null && filters.italic !== undefined) {
+    conditions.push('f.italic = ?');
+    params.push(filters.italic ? 1 : 0);
+  }
+  if (filters.variable !== null && filters.variable !== undefined) {
+    conditions.push('f.is_variable = ?');
+    params.push(filters.variable ? 1 : 0);
+  }
+  if (filters.language && filters.language !== '') {
+    conditions.push('f.languages LIKE ?');
+    params.push(`%${filters.language}%`);
+  }
+  if (filters.foundry && filters.foundry !== '') {
+    conditions.push('f.foundry LIKE ?');
+    params.push(`%${filters.foundry}%`);
+  }
+
+  const selectClause = options.countOnly
+    ? 'SELECT COUNT(DISTINCT f.id) AS count'
+    : 'SELECT DISTINCT f.*';
+
+  let sql = `${selectClause} FROM fonts f ${joins.join(' ')} WHERE ${conditions.join(' AND ')}`;
+
+  if (!options.countOnly) {
+    sql += ' ORDER BY f.family COLLATE NOCASE, f.weight, f.subfamily COLLATE NOCASE';
+    const limit = filters.limit && filters.limit > 0 ? filters.limit : 50000;
+    const offset = filters.offset && filters.offset >= 0 ? filters.offset : 0;
+    sql += ' LIMIT ? OFFSET ?';
+    params.push(limit, offset);
+  }
+
+  return { sql, params };
+}

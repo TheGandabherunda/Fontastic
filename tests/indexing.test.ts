@@ -1,0 +1,277 @@
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { activateWin32Font, deactivateWin32Font } from '../electron/activation';
+import {
+  buildFontQuery,
+  closeDb,
+  getDb,
+  getSettings,
+  runMigrations,
+  updateSettings,
+} from '../electron/db';
+import { extractFontMetadata, getFontGlyphs, readFileHash } from '../electron/fonts';
+import { parseGoogleMetadataPayload } from '../electron/googleFonts';
+import { getWindowsSystemFontsFolder, isFontFile, scanFolder } from '../electron/scanner';
+import { processFolderScan } from '../electron/worker';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const FIXTURES_DIR = path.join(__dirname, 'fixtures');
+
+let tempDir: string;
+let dbPath: string;
+let activationCacheDir: string;
+
+beforeAll(() => {
+  const projectRoot = path.join(__dirname, '..');
+  execSync('node tests/fixtures/generate.js', { cwd: projectRoot, stdio: 'pipe' });
+
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fontastic-test-'));
+  dbPath = path.join(tempDir, 'test.sqlite');
+  activationCacheDir = path.join(tempDir, 'activated-cache');
+  process.env.FONTASTIC_DB_PATH = dbPath;
+  process.env.FONTASTIC_ACTIVATION_CACHE_DIR = activationCacheDir;
+  process.env.FONTASTIC_LOG_DIR = path.join(tempDir, 'logs');
+});
+
+afterAll(() => {
+  closeDb();
+  delete process.env.FONTASTIC_DB_PATH;
+  delete process.env.FONTASTIC_ACTIVATION_CACHE_DIR;
+  delete process.env.FONTASTIC_LOG_DIR;
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe('Font Indexing Engine & Metadata', () => {
+  it('extracts full OpenType metadata from valid fixture fonts', async () => {
+    const regularPath = path.join(FIXTURES_DIR, 'TestFont-Regular.ttf');
+    const boldPath = path.join(FIXTURES_DIR, 'TestFont-Bold.ttf');
+    const italicPath = path.join(FIXTURES_DIR, 'TestFont-Italic.ttf');
+
+    const regular = await extractFontMetadata(regularPath, 1);
+    expect(regular.family).toBe('TestFont');
+    expect(regular.subfamily).toBe('Regular');
+    expect(regular.postscript_name).toBe('TestFont-Regular');
+    expect(regular.weight).toBe(400);
+    expect(regular.italic).toBe(0);
+    expect(regular.foundry).toBe('Fontastic Test Foundry');
+    expect(regular.license).toBe('SIL Open Font License 1.1');
+    expect(regular.content_hash).toBe(readFileHash(regularPath));
+    expect(regular.is_corrupt).toBe(0);
+
+    const bold = await extractFontMetadata(boldPath, 1);
+    expect(bold.weight).toBe(700);
+    expect(bold.subfamily).toBe('Bold');
+
+    const italic = await extractFontMetadata(italicPath, 1);
+    expect(italic.italic).toBe(1);
+    expect(italic.subfamily).toBe('Italic');
+  });
+
+  it('catches corrupt font files safely without crashing', async () => {
+    const corruptPath = path.join(FIXTURES_DIR, 'corrupt.ttf');
+    const metadata = await extractFontMetadata(corruptPath, 1);
+    expect(metadata.is_corrupt).toBe(1);
+    expect(metadata.error_message).toBeTruthy();
+    expect(metadata.family).toBe('corrupt.ttf');
+  });
+
+  it('reads glyphs via fontkit characterSet', async () => {
+    const regularPath = path.join(FIXTURES_DIR, 'TestFont-Regular.ttf');
+    const page = await getFontGlyphs(regularPath, 0, 0, 50);
+    expect(page.total).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(page.glyphs)).toBe(true);
+  });
+
+  it('scans folders and detects valid font extensions', async () => {
+    const files = await scanFolder(FIXTURES_DIR);
+    expect(files.filter((f) => f.endsWith('.ttf')).length).toBe(4);
+    expect(isFontFile('sample.ttf')).toBe(true);
+    expect(isFontFile('sample.otf')).toBe(true);
+    expect(isFontFile('sample.ttc')).toBe(true);
+    expect(isFontFile('sample.otc')).toBe(true);
+    expect(isFontFile('sample.woff2')).toBe(false);
+    expect(getWindowsSystemFontsFolder()).toContain('Fonts');
+  });
+});
+
+describe('SQLite Migrations, Queries & Incremental Scanning', () => {
+  it('runs migrations cleanly and tracks schema version', () => {
+    const version = runMigrations(dbPath);
+    expect(version).toBe(3);
+
+    const db = getDb(dbPath);
+    const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all() as Array<{
+      name: string;
+    }>;
+    const tableNames = new Set(tables.map((t) => t.name));
+
+    expect(tableNames.has('source_folders')).toBe(true);
+    expect(tableNames.has('fonts')).toBe(true);
+    expect(tableNames.has('collections')).toBe(true);
+    expect(tableNames.has('collection_fonts')).toBe(true);
+    expect(tableNames.has('tags')).toBe(true);
+    expect(tableNames.has('font_tags')).toBe(true);
+    expect(tableNames.has('activation_state')).toBe(true);
+    expect(tableNames.has('settings')).toBe(true);
+    expect(tableNames.has('google_fonts_cache')).toBe(true);
+  });
+
+  it('scans incrementally, builds valid SQL join queries, and cascades folder deletion', async () => {
+    const scanDir = path.join(tempDir, 'scan-lib');
+    fs.mkdirSync(scanDir, { recursive: true });
+    fs.copyFileSync(
+      path.join(FIXTURES_DIR, 'TestFont-Regular.ttf'),
+      path.join(scanDir, 'TestFont-Regular.ttf')
+    );
+    fs.copyFileSync(
+      path.join(FIXTURES_DIR, 'TestFont-Bold.ttf'),
+      path.join(scanDir, 'TestFont-Bold.ttf')
+    );
+    fs.copyFileSync(path.join(FIXTURES_DIR, 'corrupt.ttf'), path.join(scanDir, 'corrupt.ttf'));
+
+    const db = getDb(dbPath);
+    const folderRes = db
+      .prepare(`INSERT INTO source_folders (path, is_system, read_only) VALUES (?, 0, 0)`)
+      .run(scanDir);
+    const folderId = Number(folderRes.lastInsertRowid);
+
+    // First scan imports all 3 files (2 valid, 1 corrupt)
+    const first = await processFolderScan(folderId, scanDir);
+    expect(first.total).toBe(3);
+    expect(first.imported).toBe(3);
+
+    // Second scan skips unchanged files via mtime + size
+    const second = await processFolderScan(folderId, scanDir);
+    expect(second.total).toBe(3);
+    expect(second.imported).toBe(0);
+
+    // Create collection & tag and verify JOIN + WHERE SQL query works without syntax error
+    const colId = Number(
+      db.prepare(`INSERT INTO collections (name) VALUES ('Brand')`).run().lastInsertRowid
+    );
+    const tagId = Number(
+      db.prepare(`INSERT INTO tags (name, color) VALUES ('Display', '#ff0000')`).run()
+        .lastInsertRowid
+    );
+    const regularFont = db
+      .prepare(`SELECT id FROM fonts WHERE source_folder_id = ? AND subfamily = 'Regular'`)
+      .get(folderId) as { id: number };
+
+    db.prepare(`INSERT INTO collection_fonts (collection_id, font_id) VALUES (?, ?)`).run(
+      colId,
+      regularFont.id
+    );
+    db.prepare(`INSERT INTO font_tags (font_id, tag_id) VALUES (?, ?)`).run(regularFont.id, tagId);
+
+    const { sql, params } = buildFontQuery({
+      collectionId: colId,
+      tagId,
+      weight: 400,
+      italic: false,
+      search: 'TestFont',
+    });
+    const rows = db.prepare(sql).all(params) as Array<{ id: number; family: string }>;
+    expect(rows.length).toBe(1);
+    expect(rows[0].id).toBe(regularFont.id);
+
+    // Cascade delete when removing source folder
+    db.prepare(`DELETE FROM source_folders WHERE id = ?`).run(folderId);
+    const remaining = db
+      .prepare(`SELECT COUNT(*) AS c FROM fonts WHERE source_folder_id = ?`)
+      .get(folderId) as { c: number };
+    expect(remaining.c).toBe(0);
+  });
+
+  it('handles 5,000+ indexed fonts in SQLite queries rapidly', () => {
+    const db = getDb(dbPath);
+    const folderId = Number(
+      db
+        .prepare(`INSERT INTO source_folders (path, is_system, read_only) VALUES (?, 0, 0)`)
+        .run(path.join(tempDir, 'scale-5000')).lastInsertRowid
+    );
+
+    const insert = db.prepare(`
+      INSERT INTO fonts (
+        source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
+        family, subfamily, full_name, postscript_name, weight, width, italic,
+        is_variable, glyph_count, is_corrupt
+      ) VALUES (?, ?, ?, 0, 12345, '1000', ?, ?, 'Regular', ?, ?, 400, 5, 0, 0, 256, 0)
+    `);
+
+    const startInsert = Date.now();
+    const tx = db.transaction(() => {
+      for (let i = 0; i < 5000; i++) {
+        const fam = `ScaleFont_${String(i).padStart(4, '0')}`;
+        insert.run(
+          folderId,
+          `C:\\Fonts\\${fam}.ttf`,
+          `${fam}.ttf`,
+          `hash_${i}`,
+          fam,
+          `${fam} Regular`,
+          `${fam}-Regular`
+        );
+      }
+    });
+    tx();
+    const insertMs = Date.now() - startInsert;
+    expect(insertMs).toBeLessThan(2000);
+
+    const startQuery = Date.now();
+    const { sql, params } = buildFontQuery({ folderId, search: 'ScaleFont_42' });
+    const matched = db.prepare(sql).all(params) as Array<{ family: string }>;
+    const queryMs = Date.now() - startQuery;
+    expect(matched.length).toBe(100);
+    expect(queryMs).toBeLessThan(250);
+
+    db.prepare(`DELETE FROM source_folders WHERE id = ?`).run(folderId);
+  });
+
+  it('persists settings updates', () => {
+    const db = getDb(dbPath);
+    const updated = updateSettings(db, {
+      theme: 'dark',
+      deactivateOnQuit: true,
+      onboardingCompleted: true,
+    });
+    expect(updated.theme).toBe('dark');
+    expect(updated.deactivateOnQuit).toBe(true);
+    expect(updated.onboardingCompleted).toBe(true);
+    expect(getSettings(db).theme).toBe('dark');
+  });
+});
+
+describe('Google Fonts & Win32 Activation', () => {
+  it('parses Google Fonts metadata JSON with XSSI prefix', () => {
+    const raw = `)]}'\n{"familyMetadataList":[{"family":"Inter","category":"Sans Serif","subsets":["latin"],"fonts":{"400":{},"700":{}},"axes":[{"tag":"wght","min":100,"max":900}],"designers":["Rasmus Andersson"],"popularity":1}]}`;
+    const list = parseGoogleMetadataPayload(raw);
+    expect(list.length).toBe(1);
+    expect(list[0].family).toBe('Inter');
+    expect(list[0].category).toBe('sans-serif');
+    expect(list[0].axes[0].tag).toBe('wght');
+  });
+
+  it('activates and deactivates a font cleanly without admin rights', () => {
+    const src = path.join(FIXTURES_DIR, 'TestFont-Regular.ttf');
+    const res = activateWin32Font(9999, src, 'TestFont-Regular', false);
+    if (res.success) {
+      expect(res.cachePath).toBeTruthy();
+      expect(fs.existsSync(res.cachePath!)).toBe(true);
+      const deact = deactivateWin32Font(9999, src, 'TestFont-Regular', res.cachePath, false);
+      expect(deact).toBe(true);
+      expect(fs.existsSync(res.cachePath!)).toBe(false);
+    } else {
+      // Low-integrity sandboxed processes cannot call AddFontResourceExW; ensure clean rollback
+      expect(res.message).toBeTruthy();
+      const cacheFiles = fs.existsSync(activationCacheDir)
+        ? fs.readdirSync(activationCacheDir)
+        : [];
+      expect(cacheFiles.length).toBe(0);
+    }
+  });
+});
