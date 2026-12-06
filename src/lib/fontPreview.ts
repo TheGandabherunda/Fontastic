@@ -60,14 +60,92 @@ export async function loadFontFace(fontId: number, filePath: string): Promise<st
   return promise;
 }
 
-const loadedGoogleStyles = new Set<string>();
+export interface ParsedGoogleVariant {
+  raw: string;
+  weight: number;
+  italic: boolean;
+  label: string;
+}
 
-export function ensureGoogleFontStylesheet(family: string): void {
-  if (loadedGoogleStyles.has(family)) return;
-  loadedGoogleStyles.add(family);
+const WEIGHT_NAMES: Record<number, string> = {
+  100: 'Thin',
+  200: 'ExtraLight',
+  300: 'Light',
+  400: 'Regular',
+  500: 'Medium',
+  600: 'SemiBold',
+  700: 'Bold',
+  800: 'ExtraBold',
+  900: 'Black',
+};
+
+export function parseGoogleVariants(variants: string[]): ParsedGoogleVariant[] {
+  const seen = new Set<string>();
+  const parsed: ParsedGoogleVariant[] = [];
+
+  for (const raw of variants) {
+    const clean = raw.trim().toLowerCase();
+    let weight = 400;
+    let italic = false;
+
+    if (clean === 'italic' || clean === '400italic') {
+      weight = 400;
+      italic = true;
+    } else if (clean === 'regular' || clean === '400') {
+      weight = 400;
+      italic = false;
+    } else {
+      const m = /^(\d{3})(italic)?$/.exec(clean);
+      if (m) {
+        weight = Math.min(1000, Math.max(100, parseInt(m[1], 10)));
+        italic = Boolean(m[2]);
+      }
+    }
+
+    const key = `${italic ? 1 : 0}:${weight}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const baseName = WEIGHT_NAMES[weight] || `${weight}`;
+    const label = italic ? (weight === 400 ? 'Italic' : `${baseName} Italic`) : baseName;
+    parsed.push({ raw, weight, italic, label });
+  }
+
+  if (parsed.length === 0) {
+    parsed.push({ raw: 'regular', weight: 400, italic: false, label: 'Regular' });
+  }
+
+  return parsed.sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic));
+}
+
+const loadedGoogleUrls = new Set<string>();
+
+export function ensureGoogleFontStylesheet(family: string, variants?: string[]): void {
+  const encFamily = encodeURIComponent(family).replace(/%20/g, '+');
+  let familyParam = encFamily;
+
+  if (variants && variants.length > 0) {
+    const parsed = parseGoogleVariants(variants);
+    const hasItalic = parsed.some((v) => v.italic);
+    const hasNonRegular = parsed.some((v) => v.weight !== 400 || v.italic);
+
+    if (hasItalic) {
+      const tuples = [...parsed]
+        .sort((a, b) => Number(a.italic) - Number(b.italic) || a.weight - b.weight)
+        .map((v) => `${v.italic ? 1 : 0},${v.weight}`);
+      familyParam = `${encFamily}:ital,wght@${tuples.join(';')}`;
+    } else if (hasNonRegular) {
+      const weights = parsed.map((v) => v.weight);
+      familyParam = `${encFamily}:wght@${weights.join(';')}`;
+    }
+  }
+
+  const href = `https://fonts.googleapis.com/css2?family=${familyParam}&display=swap`;
+  if (loadedGoogleUrls.has(href)) return;
+  loadedGoogleUrls.add(href);
 
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}&display=swap`;
+  link.href = href;
   document.head.appendChild(link);
 }

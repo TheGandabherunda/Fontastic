@@ -2,14 +2,17 @@ import { app, BrowserWindow, Menu, protocol } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  cancelActiveBatchActivation,
   deactivateAllFonts,
-  reactivateSavedFonts,
+  reactivateSavedFontsAsync,
   refreshWindowsInstalledFlags,
 } from './activation';
 import { closeDb, getDb, getSettings, runMigrations } from './db';
+import { backfillFontCategoriesAsync } from './fonts';
 import { getGoogleFontsCacheDir } from './googleFonts';
 import { registerIpcHandlers } from './ipc';
 import { initLogger, logError, logInfo, logWarn } from './logger';
+import { hasDebugCliFlag, isProductionBuild } from './runtime';
 import { checkForUpdates, initAutoUpdater } from './updater';
 import { startAllSavedWatchers, stopAllWatchers } from './watch';
 
@@ -20,6 +23,12 @@ if (process.env.FONTASTIC_USER_DATA_DIR) {
 }
 
 initLogger();
+
+if (isProductionBuild() && hasDebugCliFlag(process.argv)) {
+  logWarn('Blocked inspection/debugging CLI arguments in production build');
+  app.quit();
+  process.exit(0);
+}
 
 process.on('uncaughtException', (err) => {
   logError('Uncaught exception in main process:', err);
@@ -135,21 +144,107 @@ function createWindow() {
     minWidth: 960,
     minHeight: 620,
     title: 'Fontastic',
+    frame: false,
     show: true,
     autoHideMenuBar: true,
     icon: getWindowIconPath(),
-    backgroundColor: '#11131a',
+    backgroundColor: '#0a0a0a',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      devTools: !isProductionBuild(),
     },
   });
 
   mainWindow.removeMenu();
   mainWindow.setMenuBarVisibility(false);
+
+  mainWindow.on('maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:maximized-changed', true);
+    }
+  });
+
+  mainWindow.on('unmaximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:maximized-changed', false);
+    }
+  });
+
+  mainWindow.webContents.on('devtools-opened', () => {
+    if (isProductionBuild() && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.closeDevTools();
+    }
+  });
+
+  // Block inspection/DevTools shortcuts in production; allow F12 / Ctrl+Shift+I in dev only
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const keyLower = input.key.toLowerCase();
+    const hasAccel = input.control || input.meta;
+    const isInspectShortcut =
+      input.key === 'F12' ||
+      (hasAccel && input.shift && (keyLower === 'i' || keyLower === 'j' || keyLower === 'c')) ||
+      (hasAccel && input.alt && keyLower === 'i') ||
+      (hasAccel && !input.shift && keyLower === 'u');
+
+    if (isInspectShortcut && mainWindow && !mainWindow.isDestroyed()) {
+      event.preventDefault();
+      if (
+        !isProductionBuild() &&
+        (input.key === 'F12' || (hasAccel && input.shift && keyLower === 'i'))
+      ) {
+        mainWindow.webContents.toggleDevTools();
+      }
+    }
+  });
+
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const template: Electron.MenuItemConstructorOptions[] = [];
+
+    if (params.isEditable) {
+      template.push(
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' }
+      );
+    } else if (params.selectionText) {
+      template.push({ role: 'copy' });
+    }
+
+    if (!isProductionBuild()) {
+      if (template.length > 0) template.push({ type: 'separator' });
+      template.push(
+        {
+          label: 'Inspect Element',
+          click: () => {
+            mainWindow?.webContents.inspectElement(params.x, params.y);
+          },
+        },
+        {
+          label: 'Toggle Developer Tools',
+          accelerator: 'F12',
+          click: () => {
+            mainWindow?.webContents.toggleDevTools();
+          },
+        },
+        { type: 'separator' },
+        { role: 'reload' }
+      );
+    }
+
+    if (template.length > 0) {
+      Menu.buildFromTemplate(template).popup({ window: mainWindow });
+    }
+  });
 
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -197,10 +292,34 @@ if (gotTheLock) {
     const db = getDb();
     const settings = getSettings(db);
 
-    if (settings.reactivateOnLaunch) {
-      reactivateSavedFonts();
+    if (settings.reactivateOnLaunch && mainWindow) {
+      const win = mainWindow;
+      win.webContents.once('did-finish-load', () => {
+        setTimeout(() => {
+          if (!isQuitting && !win.isDestroyed()) {
+            void reactivateSavedFontsAsync({
+              label: 'Saved fonts',
+              clearRemainingOnCancel: () => !isQuitting,
+              onProgress: (ev) => {
+                if (!win.isDestroyed()) {
+                  win.webContents.send('activation:progress', ev);
+                }
+              },
+            });
+          }
+        }, 300);
+      });
     }
     refreshWindowsInstalledFlags();
+    setTimeout(() => {
+      if (!isQuitting) {
+        void backfillFontCategoriesAsync().then((updatedCount) => {
+          if (updatedCount > 0 && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('watch:event', { type: 'change', folderId: 0 });
+          }
+        });
+      }
+    }, 600);
 
     startAllSavedWatchers((event) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -225,6 +344,7 @@ if (gotTheLock) {
 app.on('before-quit', () => {
   if (!gotTheLock || isQuitting) return;
   isQuitting = true;
+  cancelActiveBatchActivation();
 
   try {
     const db = getDb();

@@ -1,11 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4338CA" />
-      <stop offset="100%" stop-color="#7C3AED" />
-    </linearGradient>
-  </defs>
-  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#g)" />
-  <path d="M78 62h100v28H110v28h48v26h-48v50H78V62z" fill="#FFFFFF" />
-  <circle cx="166" cy="176" r="15" fill="#C4B5FD" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <rect x="6" y="6" width="88" height="88" rx="22" fill="#0A0A0A" />
+  <rect x="6.5" y="6.5" width="87" height="87" rx="21.5" stroke="#FFFFFF" stroke-opacity="0.14" />
+  <g transform="translate(50 50) scale(0.72) translate(-50 -50)">
+    <path
+      d="M 49.04 4.01 Q 50.00 3.63 50.96 4.01 C 52.49 38.30 58.89 42.00 89.35 26.17 Q 90.16 26.82 90.31 27.84 C 61.37 46.30 61.37 53.70 90.31 72.16 Q 90.16 73.18 89.35 73.83 C 58.89 58.00 52.49 61.70 50.96 95.99 Q 50.00 96.37 49.04 95.99 C 47.51 61.70 41.11 58.00 10.65 73.83 Q 9.84 73.18 9.69 72.16 C 38.63 53.70 38.63 46.30 9.69 27.84 Q 9.84 26.82 10.65 26.17 C 41.11 42.00 47.51 38.30 49.04 4.01 Z"
+      fill="#FFFFFF"
+    />
+  </g>
 </svg>

@@ -37,6 +37,10 @@ export function getDb(customPath?: string): Database.Database {
 
   const db = new Database(targetPath);
   db.pragma('journal_mode = WAL');
+  db.pragma('synchronous = NORMAL');
+  db.pragma('temp_store = MEMORY');
+  db.pragma('cache_size = -16000');
+  db.pragma('mmap_size = 67108864');
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
 
@@ -262,6 +266,25 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
       CREATE INDEX IF NOT EXISTS idx_fonts_italic ON fonts(italic);
     `);
   },
+  // v4: Composite query & facet performance indexes
+  (db) => {
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_fonts_corrupt_family
+        ON fonts(is_corrupt, family COLLATE NOCASE, weight, subfamily COLLATE NOCASE);
+      CREATE INDEX IF NOT EXISTS idx_fonts_corrupt_hash
+        ON fonts(is_corrupt, content_hash);
+      CREATE INDEX IF NOT EXISTS idx_fonts_subfamily ON fonts(subfamily);
+      CREATE INDEX IF NOT EXISTS idx_fonts_foundry ON fonts(foundry);
+    `);
+  },
+  // v5: Typographic category classification (Serif, Sans Serif, Monospace, Display, Handwriting, Symbol)
+  (db) => {
+    const cols = db.prepare(`PRAGMA table_info(fonts)`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'category')) {
+      db.exec(`ALTER TABLE fonts ADD COLUMN category TEXT`);
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_fonts_category ON fonts(category)`);
+  },
 ];
 
 export function runMigrations(customPath?: string): number {
@@ -309,6 +332,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   deactivateOnQuit: false,
   onboardingCompleted: false,
   checkUpdatesOnStartup: false,
+  showVariantsSeparately: false,
 };
 
 export function getSettings(db: Database.Database): AppSettings {
@@ -331,6 +355,9 @@ export function getSettings(db: Database.Database): AppSettings {
     checkUpdatesOnStartup: map.has('checkUpdatesOnStartup')
       ? map.get('checkUpdatesOnStartup') === 'true'
       : DEFAULT_SETTINGS.checkUpdatesOnStartup,
+    showVariantsSeparately: map.has('showVariantsSeparately')
+      ? map.get('showVariantsSeparately') === 'true'
+      : DEFAULT_SETTINGS.showVariantsSeparately,
   };
 }
 
@@ -394,6 +421,10 @@ export function buildFontQuery(
     conditions.push('f.subfamily LIKE ?');
     params.push(`%${filters.style}%`);
   }
+  if (filters.category && filters.category !== '') {
+    conditions.push('f.category = ?');
+    params.push(filters.category);
+  }
   if (filters.weight != null) {
     conditions.push('f.weight = ?');
     params.push(filters.weight);
@@ -419,9 +450,14 @@ export function buildFontQuery(
     params.push(`%${filters.foundry}%`);
   }
 
+  const useDistinct = joins.length > 0;
   const selectClause = options.countOnly
-    ? 'SELECT COUNT(DISTINCT f.id) AS count'
-    : 'SELECT DISTINCT f.*';
+    ? useDistinct
+      ? 'SELECT COUNT(DISTINCT f.id) AS count'
+      : 'SELECT COUNT(*) AS count'
+    : useDistinct
+      ? 'SELECT DISTINCT f.*'
+      : 'SELECT f.*';
 
   let sql = `${selectClause} FROM fonts f ${joins.join(' ')} WHERE ${conditions.join(' AND ')}`;
 

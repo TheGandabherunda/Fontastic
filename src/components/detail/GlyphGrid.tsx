@@ -14,8 +14,14 @@ export function GlyphGrid({ font }: { font: FontItem }) {
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(0);
   const [search, setSearch] = React.useState('');
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [selectedGlyph, setSelectedGlyph] = React.useState<GlyphInfo | null>(null);
   const [loadedFamily, setLoadedFamily] = React.useState('inherit');
+
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 120);
+    return () => clearTimeout(t);
+  }, [search]);
 
   React.useEffect(() => {
     setPage(0);
@@ -35,7 +41,7 @@ export function GlyphGrid({ font }: { font: FontItem }) {
   React.useEffect(() => {
     let active = true;
     void api.fonts
-      .getGlyphs(font.file_path, font.face_index || 0, page * PAGE_SIZE, PAGE_SIZE, search)
+      .getGlyphs(font.file_path, font.face_index || 0, page * PAGE_SIZE, PAGE_SIZE, debouncedSearch)
       .then((res) => {
         if (active) {
           setGlyphs(res.glyphs);
@@ -45,7 +51,7 @@ export function GlyphGrid({ font }: { font: FontItem }) {
     return () => {
       active = false;
     };
-  }, [font.file_path, font.face_index, page, search]);
+  }, [font.file_path, font.face_index, page, debouncedSearch]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -67,13 +73,13 @@ export function GlyphGrid({ font }: { font: FontItem }) {
               setSearch(e.target.value);
             }}
             placeholder="Filter by hex (0041), character, or block..."
-            className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-3 text-xs outline-none focus:border-primary"
+            className="h-8 w-full rounded-xl bg-card pl-8 pr-3 text-xs outline-none focus:bg-muted"
           />
         </div>
         <span className="text-[11px] text-muted-foreground shrink-0">{total} chars</span>
       </div>
 
-      <div className="grid grid-cols-8 gap-1 rounded-xl border bg-muted/30 p-2">
+      <div className="grid grid-cols-8 gap-1 rounded-2xl bg-card p-2">
         {glyphs.map((glyph) => {
           const isSelected = selectedGlyph?.codePoint === glyph.codePoint;
           return (
@@ -82,10 +88,8 @@ export function GlyphGrid({ font }: { font: FontItem }) {
               onClick={() => setSelectedGlyph(glyph)}
               title={`${glyph.hex} (${glyph.category})`}
               className={cn(
-                'flex aspect-square items-center justify-center rounded-md border text-base transition-colors',
-                isSelected
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-transparent bg-card hover:border-primary/40 hover:bg-accent'
+                'flex aspect-square items-center justify-center rounded-lg text-base transition-colors',
+                isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted/50 hover:bg-accent'
               )}
               style={{ fontFamily: `"${loadedFamily}", sans-serif` }}
             >
@@ -105,7 +109,7 @@ export function GlyphGrid({ font }: { font: FontItem }) {
           <button
             onClick={() => setPage((p) => Math.max(0, p - 1))}
             disabled={page === 0}
-            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg bg-muted px-2.5 py-1 disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
             Prev
@@ -116,7 +120,7 @@ export function GlyphGrid({ font }: { font: FontItem }) {
           <button
             onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
             disabled={page >= totalPages - 1}
-            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg bg-muted px-2.5 py-1 disabled:opacity-40"
           >
             Next
             <ChevronRight className="h-3.5 w-3.5" />
@@ -125,10 +129,10 @@ export function GlyphGrid({ font }: { font: FontItem }) {
       )}
 
       {selectedGlyph && (
-        <div className="flex items-center justify-between gap-4 rounded-xl border bg-card p-3">
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-card p-3">
           <div className="flex items-center gap-3">
             <div
-              className="flex h-14 w-14 items-center justify-center rounded-lg border bg-muted/40 text-4xl"
+              className="flex h-14 w-14 items-center justify-center rounded-xl bg-muted text-4xl"
               style={{ fontFamily: `"${loadedFamily}", sans-serif` }}
             >
               {selectedGlyph.char}
@@ -140,7 +144,7 @@ export function GlyphGrid({ font }: { font: FontItem }) {
           </div>
           <button
             onClick={() => copyText(selectedGlyph.char, selectedGlyph.hex)}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:bg-accent"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs font-medium hover:bg-accent"
           >
             <Copy className="h-3.5 w-3.5" />
             Copy Char

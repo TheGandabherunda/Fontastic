@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FontItem, GoogleFontItem } from '@shared/types';
 import { getDb } from './db';
-import { extractFontFacesMetadata, type ExtractedFontRecord } from './fonts';
+import { classifyFontCategory, extractFontFacesMetadata, type ExtractedFontRecord } from './fonts';
 import { logInfo, logWarn } from './logger';
 
 export function getGoogleFontsCacheDir(): string {
@@ -551,22 +551,27 @@ export async function downloadGoogleFont(
         source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
         family, subfamily, full_name, postscript_name, weight, width, italic,
         is_variable, axes, glyph_count, foundry, license, designer, copyright, version_str,
-        features, languages, is_corrupt, error_message, is_google_font, google_family, updated_at
+        features, languages, category, is_corrupt, error_message, is_google_font, google_family, updated_at
       ) VALUES (
         @source_folder_id, @file_path, @file_name, @face_index, @file_size, @mtime, @content_hash,
         @family, @subfamily, @full_name, @postscript_name, @weight, @width, @italic,
         @is_variable, @axes, @glyph_count, @foundry, @license, @designer, @copyright, @version_str,
-        @features, @languages, @is_corrupt, @error_message, @is_google_font, @google_family, datetime('now')
+        @features, @languages, @category, @is_corrupt, @error_message, @is_google_font, @google_family, datetime('now')
       )
       ON CONFLICT(source_folder_id, file_path, face_index) DO UPDATE SET
         file_size = excluded.file_size,
         mtime = excluded.mtime,
         content_hash = excluded.content_hash,
         license = excluded.license,
+        category = COALESCE(NULLIF(excluded.category, ''), fonts.category),
         is_google_font = 1,
         google_family = excluded.google_family,
         updated_at = datetime('now')
     `);
+
+    const cachedMeta = db
+      .prepare(`SELECT category FROM google_fonts_cache WHERE family = ?`)
+      .get(family) as { category?: string } | undefined;
 
     const records: ExtractedFontRecord[] = [];
     for (const fp of downloadedFontPaths) {
@@ -574,6 +579,15 @@ export async function downloadGoogleFont(
       for (const face of faces) {
         face.is_google_font = 1;
         face.google_family = family;
+        face.category =
+          classifyFontCategory({
+            googleCategory: cachedMeta?.category,
+            family: face.family,
+            fullName: face.full_name,
+            postscriptName: face.postscript_name,
+          }) ??
+          face.category ??
+          '';
         if (!face.license && licenseText) {
           face.license = licenseText.slice(0, 4000);
         }

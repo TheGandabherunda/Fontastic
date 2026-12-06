@@ -17,12 +17,12 @@ export async function processFolderScan(
       source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
       family, subfamily, full_name, postscript_name, weight, width, italic,
       is_variable, axes, glyph_count, foundry, license, designer, copyright, version_str,
-      features, languages, is_corrupt, error_message, updated_at
+      features, languages, category, is_corrupt, error_message, updated_at
     ) VALUES (
       @source_folder_id, @file_path, @file_name, @face_index, @file_size, @mtime, @content_hash,
       @family, @subfamily, @full_name, @postscript_name, @weight, @width, @italic,
       @is_variable, @axes, @glyph_count, @foundry, @license, @designer, @copyright, @version_str,
-      @features, @languages, @is_corrupt, @error_message, datetime('now')
+      @features, @languages, @category, @is_corrupt, @error_message, datetime('now')
     )
     ON CONFLICT(source_folder_id, file_path, face_index) DO UPDATE SET
       file_size = excluded.file_size,
@@ -45,15 +45,26 @@ export async function processFolderScan(
       version_str = excluded.version_str,
       features = excluded.features,
       languages = excluded.languages,
+      category = excluded.category,
       is_corrupt = excluded.is_corrupt,
       error_message = excluded.error_message,
       updated_at = datetime('now')
   `);
 
-  const getFontsForFile = db.prepare(`
-    SELECT id, face_index, file_size, mtime FROM fonts
-    WHERE source_folder_id = ? AND file_path = ?
-  `);
+  const existingByPath = new Map<string, Array<{ id: number; file_size: number; mtime: string }>>();
+  const existingRows = db
+    .prepare(`SELECT id, file_path, file_size, mtime FROM fonts WHERE source_folder_id = ?`)
+    .all(folderId) as Array<{
+    id: number;
+    file_path: string;
+    file_size: number;
+    mtime: string;
+  }>;
+  for (const row of existingRows) {
+    const list = existingByPath.get(row.file_path);
+    if (list) list.push(row);
+    else existingByPath.set(row.file_path, [row]);
+  }
 
   const updateScanTime = db.prepare(`
     UPDATE source_folders SET last_scanned_at = datetime('now') WHERE id = ?
@@ -79,16 +90,12 @@ export async function processFolderScan(
     scanned++;
 
     try {
-      const stat = fs.statSync(filePath);
+      const stat = await fs.promises.stat(filePath);
       const mtimeStr = String(stat.mtimeMs);
-      const existingFaces = getFontsForFile.all(folderId, filePath) as Array<{
-        id: number;
-        face_index: number;
-        file_size: number;
-        mtime: string;
-      }>;
+      const existingFaces = existingByPath.get(filePath);
 
       if (
+        existingFaces &&
         existingFaces.length > 0 &&
         existingFaces.every((e) => e.mtime === mtimeStr && e.file_size === stat.size)
       ) {
@@ -126,10 +133,6 @@ export async function processFolderScan(
   }
 
   updateScanTime.run(folderId);
-
-  const existingRows = db
-    .prepare(`SELECT id, file_path FROM fonts WHERE source_folder_id = ?`)
-    .all(folderId) as Array<{ id: number; file_path: string }>;
 
   const txDelete = db.transaction(() => {
     for (const row of existingRows) {

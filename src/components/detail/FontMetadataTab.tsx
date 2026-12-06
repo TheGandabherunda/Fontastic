@@ -1,8 +1,10 @@
 import type { FontItem } from '@shared/types';
+import { resolveTagColor, useResolvedTheme } from '@/lib/themePalettes';
 import { cn } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
 export function FontMetadataTab({ font }: { font: FontItem }) {
+  const resolvedTheme = useResolvedTheme();
   const { tags, selectedFontTags, addTagToFont, removeTagFromFont } = useFontStore();
 
   const assignedIds = new Set(selectedFontTags.map((t) => t.id));
@@ -49,15 +51,22 @@ export function FontMetadataTab({ font }: { font: FontItem }) {
                       : void addTagToFont(font.id, tag.id)
                   }
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
                     active
-                      ? 'border-primary bg-primary text-primary-foreground'
+                      ? 'bg-primary text-primary-foreground'
                       : 'bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                   )}
                 >
                   <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: tag.color || '#6366f1' }}
+                    className={cn(
+                      'h-2 w-2 rounded-full',
+                      active && (!tag.color || tag.color === 'neutral') && 'bg-primary-foreground'
+                    )}
+                    style={
+                      active && (!tag.color || tag.color === 'neutral')
+                        ? undefined
+                        : { backgroundColor: resolveTagColor(tag.color, resolvedTheme) }
+                    }
                   />
                   <span>{tag.name}</span>
                 </button>
@@ -100,7 +109,7 @@ export function FontMetadataTab({ font }: { font: FontItem }) {
       {font.license && (
         <div className="space-y-1.5 border-t pt-3">
           <div className="font-semibold text-foreground">License</div>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/40 p-2.5 text-[11px] text-muted-foreground">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-xl bg-card p-3 text-[11px] text-muted-foreground">
             {font.license}
           </pre>
         </div>

@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { FolderPlus, Globe, Monitor, Shield, Sparkles, CheckCircle2 } from 'lucide-react';
+import { FolderPlus, Globe, Monitor, Shield, CheckCircle2 } from 'lucide-react';
+import { FontasticLogo } from '@/components/ui/Logo';
 import { useFontStore } from '@/stores/fontStore';
 
 export function OnboardingModal() {
@@ -26,10 +27,10 @@ export function OnboardingModal() {
     <Dialog.Root open={open} onOpenChange={(next) => !next && void handleFinish()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-xl -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-card p-6 text-card-foreground shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-xl -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card p-6 text-card-foreground shadow-2xl">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <Sparkles className="h-5 w-5" />
+              <FontasticLogo className="h-5 w-5" />
             </div>
             <div>
               <Dialog.Title className="text-xl font-semibold">Welcome to Fontastic</Dialog.Title>
@@ -40,7 +41,7 @@ export function OnboardingModal() {
           </div>
 
           <div className="mt-5 space-y-4">
-            <div className="rounded-xl border bg-muted/40 p-4">
+            <div className="rounded-2xl bg-muted p-4">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
                 1. Choose Appearance
               </div>
@@ -49,10 +50,10 @@ export function OnboardingModal() {
                   <button
                     key={t}
                     onClick={() => void setTheme(t)}
-                    className={`rounded-lg border px-3 py-2 text-xs font-medium capitalize transition-colors ${
+                    className={`rounded-xl px-3 py-2 text-xs font-medium capitalize transition-colors ${
                       theme === t
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'bg-background hover:bg-accent'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-card text-foreground hover:bg-accent'
                     }`}
                   >
                     {t} Theme
@@ -61,14 +62,14 @@ export function OnboardingModal() {
               </div>
             </div>
 
-            <div className="rounded-xl border bg-muted/40 p-4 space-y-2.5">
+            <div className="rounded-2xl bg-muted p-4 space-y-2.5">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 2. Add Your Font Sources
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   onClick={() => void pickAndAddFolder()}
-                  className="flex items-center gap-2.5 rounded-lg border bg-background px-3 py-2.5 text-left text-xs hover:border-primary hover:bg-accent transition-colors"
+                  className="flex items-center gap-2.5 rounded-xl bg-card px-3 py-2.5 text-left text-xs hover:bg-accent transition-colors"
                 >
                   <FolderPlus className="h-4 w-4 text-primary shrink-0" />
                   <div>
@@ -80,7 +81,7 @@ export function OnboardingModal() {
                 </button>
                 <button
                   onClick={() => void addWindowsSystemFonts()}
-                  className="flex items-center gap-2.5 rounded-lg border bg-background px-3 py-2.5 text-left text-xs hover:border-primary hover:bg-accent transition-colors"
+                  className="flex items-center gap-2.5 rounded-xl bg-card px-3 py-2.5 text-left text-xs hover:bg-accent transition-colors"
                 >
                   <Monitor className="h-4 w-4 text-primary shrink-0" />
                   <div>
@@ -92,14 +93,14 @@ export function OnboardingModal() {
                 </button>
               </div>
               {folders.length > 0 && (
-                <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>{folders.length} folder(s) added to your library</span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-xl border bg-muted/25 p-3 text-xs text-muted-foreground">
+            <div className="flex items-start gap-2.5 rounded-2xl bg-muted/60 p-3.5 text-xs text-muted-foreground">
               <Shield className="h-4 w-4 text-primary shrink-0 mt-0.5" />
               <div>
                 <span className="font-medium text-foreground">
@@ -117,7 +118,7 @@ export function OnboardingModal() {
                 await handleFinish();
                 await setSidebarSection('google');
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-accent"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-2 text-xs font-medium hover:bg-accent"
             >
               <Globe className="h-3.5 w-3.5" />
               Browse Google Fonts

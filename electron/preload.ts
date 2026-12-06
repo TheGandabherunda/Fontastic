@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ActivationProgressEvent,
   AppSettings,
   FontasticAPI,
   FontFilters,
@@ -25,6 +26,14 @@ const api: FontasticAPI = {
     openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
     checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
     installUpdate: () => ipcRenderer.invoke('app:install-update'),
+    isDevToolsEnabled: () => ipcRenderer.invoke('app:is-devtools-enabled'),
+    toggleDevTools: () => ipcRenderer.invoke('app:toggle-devtools'),
+  },
+  window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    maximizeToggle: () => ipcRenderer.invoke('window:maximize-toggle'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
   },
   settings: {
     getAll: () => ipcRenderer.invoke('settings:get-all'),
@@ -67,6 +76,7 @@ const api: FontasticAPI = {
     activateFolder: (folderId: number, active: boolean) =>
       ipcRenderer.invoke('activation:activate-folder', { folderId, active }),
     deactivateAll: () => ipcRenderer.invoke('activation:deactivate-all'),
+    cancel: () => ipcRenderer.invoke('activation:cancel'),
     listActivated: () => ipcRenderer.invoke('activation:list-activated'),
   },
   collections: {
@@ -101,9 +111,13 @@ const api: FontasticAPI = {
   },
   on: {
     scanProgress: (cb: (ev: ScanProgressEvent) => void) => subscribe('scan:progress', cb),
+    activationProgress: (cb: (ev: ActivationProgressEvent) => void) =>
+      subscribe('activation:progress', cb),
     watchEvent: (cb: (ev: WatchEvent) => void) => subscribe('watch:event', cb),
     updateStatus: (cb: (ev: UpdateStatusEvent) => void) => subscribe('updater:status', cb),
     menuAction: (cb: (action: string) => void) => subscribe('menu:action', cb),
+    windowMaximized: (cb: (maximized: boolean) => void) =>
+      subscribe('window:maximized-changed', cb),
   },
 };
 

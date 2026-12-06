@@ -6,7 +6,8 @@ import { useFontStore } from '@/stores/fontStore';
 import './index.css';
 
 export default function App() {
-  const { theme, loadData } = useFontStore();
+  const theme = useFontStore((s) => s.theme);
+  const loadData = useFontStore((s) => s.loadData);
 
   useEffect(() => {
     void loadData();
@@ -19,8 +20,10 @@ export default function App() {
     if (theme === 'system') {
       const media = window.matchMedia('(prefers-color-scheme: dark)');
       const apply = () => {
+        const resolved = media.matches ? 'dark' : 'light';
         root.classList.toggle('dark', media.matches);
         root.classList.toggle('light', !media.matches);
+        root.setAttribute('data-theme', resolved);
       };
       apply();
       media.addEventListener('change', apply);
@@ -28,6 +31,7 @@ export default function App() {
     }
 
     root.classList.add(theme);
+    root.setAttribute('data-theme', theme);
     return undefined;
   }, [theme]);
 

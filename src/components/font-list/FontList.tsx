@@ -1,24 +1,48 @@
 import React from 'react';
-import { Columns2, Globe, Monitor, Power, Star } from 'lucide-react';
+import { Globe, Monitor, Power, Star } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useShallow } from 'zustand/react/shallow';
 import type { FontItem } from '@shared/types';
+import { LogoSpinner } from '@/components/ui/Logo';
+import { buildFontDisplayEntries, type FontDisplayEntry } from '@/lib/fontGroups';
 import { loadFontFace } from '@/lib/fontPreview';
 import { cn } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
-function FontListRow({ font }: { font: FontItem }) {
-  const {
-    selectedFont,
-    selectFont,
-    toggleActivation,
-    toggleFavorite,
-    togglePin,
-    favoriteFonts,
-    activatedFonts,
-    pinnedFonts,
-    sampleText,
-    fontSize,
-  } = useFontStore();
+const FontListRow = React.memo(function FontListRow({
+  entry,
+  rowHeight,
+}: {
+  entry: FontDisplayEntry;
+  rowHeight: number;
+}) {
+  const font = entry.representative;
+
+  const { selectFont, toggleActivation, activateFamily, toggleFavorite } = useFontStore(
+    useShallow((s) => ({
+      selectFont: s.selectFont,
+      toggleActivation: s.toggleActivation,
+      activateFamily: s.activateFamily,
+      toggleFavorite: s.toggleFavorite,
+    }))
+  );
+
+  const sampleText = useFontStore((s) => s.sampleText);
+  const fontSize = useFontStore((s) => s.fontSize);
+
+  const isSelected = useFontStore(
+    (s) => s.selectedFont !== null && entry.variants.some((v) => v.id === s.selectedFont!.id)
+  );
+  const activeCount = useFontStore((s) => {
+    let count = 0;
+    for (const v of entry.variants) {
+      if (s.activatedFonts.includes(v.id)) count++;
+    }
+    return count;
+  });
+  const isFavorite = useFontStore((s) =>
+    entry.variants.some((v) => s.favoriteFonts.includes(v.id))
+  );
 
   const [loadedFamily, setLoadedFamily] = React.useState('inherit');
 
@@ -32,11 +56,15 @@ function FontListRow({ font }: { font: FontItem }) {
     };
   }, [font.id, font.file_path]);
 
-  const isSelected = selectedFont?.id === font.id;
-  const isFavorite = favoriteFonts.includes(font.id);
-  const isActivated = activatedFonts.includes(font.id);
-  const isPinned = pinnedFonts.includes(font.id);
-  const isWin = font.installed_in_windows === 1;
+  const isActivated = activeCount > 0;
+  const isVariable = entry.variants.some((v) => v.is_variable === 1);
+  const isGoogle = entry.variants.some((v) => v.is_google_font === 1);
+  const isWin = entry.variants.every((v) => v.installed_in_windows === 1);
+
+  const weights = entry.variants.map((v) => v.weight || 400);
+  const minW = Math.min(...weights);
+  const maxW = Math.max(...weights);
+  const weightRangeLabel = minW === maxW ? `${minW}` : `${minW}–${maxW}`;
 
   return (
     <div
@@ -55,75 +83,75 @@ function FontListRow({ font }: { font: FontItem }) {
         e.dataTransfer.setData('application/fontastic-font', String(font.id));
         e.dataTransfer.effectAllowed = 'move';
       }}
+      style={{ height: `${rowHeight}px` }}
       className={cn(
-        'flex h-[68px] items-center gap-4 border-b px-4 transition-colors cursor-pointer select-none',
-        isSelected ? 'bg-primary/10' : 'hover:bg-accent/50'
+        'group flex items-center gap-4 border-b border-border px-4 transition-colors cursor-pointer select-none',
+        isSelected ? 'bg-accent' : 'hover:bg-accent/50'
       )}
     >
-      <div className="w-44 shrink-0 min-w-0">
+      <div className="w-48 shrink-0 min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-semibold">{font.family}</span>
-          {font.is_variable === 1 && (
-            <span className="rounded bg-primary/15 px-1 text-[9px] font-bold text-primary">
-              VAR
+          <span className="truncate text-sm font-semibold">{entry.family}</span>
+          {isVariable && (
+            <span className="rounded bg-muted px-1 text-[10px] font-bold text-foreground">VAR</span>
+          )}
+          {isGoogle && <Globe className="h-3 w-3 text-muted-foreground shrink-0" />}
+          {isWin && (
+            <span title="Already installed in Windows">
+              <Monitor className="h-3 w-3 text-muted-foreground shrink-0" />
             </span>
           )}
-          {font.is_google_font === 1 && <Globe className="h-3 w-3 text-sky-500 shrink-0" />}
-          {isWin && <Monitor className="h-3 w-3 text-amber-500 shrink-0" />}
         </div>
         <div className="truncate text-[11px] text-muted-foreground">
-          {font.subfamily || 'Regular'} · {font.weight || 400}
+          {entry.isGroupedSet
+            ? `${entry.variants.length} ${entry.variants.length === 1 ? 'style' : 'styles'} · ${weightRangeLabel}`
+            : `${font.subfamily || 'Regular'} · ${font.weight || 400}`}
         </div>
       </div>
 
       <div className="flex-1 min-w-0 overflow-hidden">
         <div
-          className="truncate text-foreground"
+          className="truncate leading-tight text-foreground"
           style={{
             fontFamily: `"${loadedFamily}", sans-serif`,
-            fontSize: `${Math.min(fontSize, 36)}px`,
+            fontSize: `${fontSize}px`,
           }}
         >
-          {sampleText || font.family}
+          {sampleText || entry.family}
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0 invisible opacity-0 pointer-events-none transition-opacity group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto focus-within:visible focus-within:opacity-100 focus-within:pointer-events-auto">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            void toggleActivation(font.id);
+            if (entry.isGroupedSet && entry.variants.length > 1) {
+              void activateFamily(entry.family, !isActivated);
+            } else {
+              void toggleActivation(font.id);
+            }
           }}
           disabled={isWin}
           className={cn(
-            'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors',
+            'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
             isWin
               ? 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
               : isActivated
-                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                ? 'bg-foreground text-background hover:opacity-90'
                 : 'bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
           )}
         >
           <Power className="h-3 w-3" />
-          <span>{isWin ? 'System' : isActivated ? 'Active' : 'Activate'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            togglePin(font.id);
-          }}
-          className={cn(
-            'rounded-md p-1.5',
-            isPinned
-              ? 'bg-primary/15 text-primary'
-              : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-          )}
-          aria-label="Pin for compare"
-        >
-          <Columns2 className="h-3.5 w-3.5" />
+          <span>
+            {isWin
+              ? 'System'
+              : isActivated
+                ? entry.isGroupedSet && entry.variants.length > 1
+                  ? `${activeCount}/${entry.variants.length} Active`
+                  : 'Active'
+                : 'Activate'}
+          </span>
         </button>
 
         <button
@@ -133,8 +161,8 @@ function FontListRow({ font }: { font: FontItem }) {
             void toggleFavorite(font.id);
           }}
           className={cn(
-            'rounded-md p-1.5',
-            isFavorite ? 'text-amber-500' : 'text-muted-foreground hover:bg-accent'
+            'rounded-lg p-1.5',
+            isFavorite ? 'text-foreground' : 'text-muted-foreground hover:bg-muted'
           )}
           aria-label="Toggle favorite"
         >
@@ -143,35 +171,64 @@ function FontListRow({ font }: { font: FontItem }) {
       </div>
     </div>
   );
-}
+});
 
 export function FontList({ fonts }: { fonts: FontItem[] }) {
-  const { selectedFont, selectFont } = useFontStore();
+  const { showVariantsSeparately, selectedFont, selectFont, isLoading, fontSize } = useFontStore(
+    useShallow((s) => ({
+      showVariantsSeparately: s.settings.showVariantsSeparately,
+      selectedFont: s.selectedFont,
+      selectFont: s.selectFont,
+      isLoading: s.isLoading,
+      fontSize: s.fontSize,
+    }))
+  );
   const containerRef = React.useRef<HTMLDivElement>(null);
 
+  const rowHeight = Math.max(68, Math.round(fontSize * 1.35 + 24));
+
+  const entries = React.useMemo(
+    () => buildFontDisplayEntries(fonts, showVariantsSeparately),
+    [fonts, showVariantsSeparately]
+  );
+
   const rowVirtualizer = useVirtualizer({
-    count: fonts.length,
+    count: entries.length,
     getScrollElement: () => containerRef.current,
-    estimateSize: () => 68,
+    estimateSize: () => rowHeight,
     overscan: 8,
   });
 
+  React.useEffect(() => {
+    rowVirtualizer.measure();
+  }, [rowHeight, rowVirtualizer]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (fonts.length === 0) return;
-    const currentIdx = selectedFont ? fonts.findIndex((f) => f.id === selectedFont.id) : -1;
+    if (entries.length === 0) return;
+    const currentIdx = selectedFont
+      ? entries.findIndex((item) => item.variants.some((v) => v.id === selectedFont.id))
+      : -1;
     let nextIdx = currentIdx;
-    if (e.key === 'ArrowDown') nextIdx = Math.min(fonts.length - 1, currentIdx + 1);
+    if (e.key === 'ArrowDown') nextIdx = Math.min(entries.length - 1, currentIdx + 1);
     else if (e.key === 'ArrowUp') nextIdx = Math.max(0, currentIdx - 1);
     else return;
 
-    if (nextIdx !== currentIdx && fonts[nextIdx]) {
+    if (nextIdx !== currentIdx && entries[nextIdx]) {
       e.preventDefault();
-      void selectFont(fonts[nextIdx]);
+      void selectFont(entries[nextIdx].representative);
       rowVirtualizer.scrollToIndex(nextIdx, { align: 'auto' });
     }
   };
 
-  if (fonts.length === 0) {
+  if (entries.length === 0) {
+    if (isLoading) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <LogoSpinner className="h-7 w-7 text-foreground" />
+          <p className="text-xs font-medium text-muted-foreground">Loading fonts...</p>
+        </div>
+      );
+    }
     return (
       <div className="flex flex-1 items-center justify-center p-8 text-xs text-muted-foreground">
         No fonts match your current selection.
@@ -190,14 +247,14 @@ export function FontList({ fonts }: { fonts: FontItem[] }) {
     >
       <div className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
         {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-          const font = fonts[virtualRow.index];
+          const entry = entries[virtualRow.index];
           return (
             <div
               key={virtualRow.key}
               className="absolute left-0 top-0 w-full"
               style={{ transform: `translateY(${virtualRow.start}px)` }}
             >
-              <FontListRow font={font} />
+              <FontListRow entry={entry} rowHeight={rowHeight} />
             </div>
           );
         })}

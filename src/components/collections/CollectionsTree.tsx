@@ -1,17 +1,9 @@
 import React from 'react';
-import {
-  ChevronDown,
-  ChevronRight,
-  Edit2,
-  Folder,
-  FolderPlus,
-  Plus,
-  Power,
-  Trash2,
-} from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { Collection } from '@shared/types';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { PromptDialog } from '@/components/modals/PromptDialog';
+import { TileActionsMenu } from '@/components/ui/tile-actions-menu';
 import { cn } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
@@ -25,6 +17,7 @@ export function CollectionsTree() {
     removeCollection,
     addFontToCollection,
     activateCollection,
+    activationProgress,
   } = useFontStore();
 
   const [collapsed, setCollapsed] = React.useState<Set<number>>(new Set());
@@ -53,9 +46,9 @@ export function CollectionsTree() {
     });
   };
 
-  const renderNodes = (list: Collection[], depth: number) =>
-    list.map((col) => {
-      const children = childrenMap.get(col.id) || [];
+  const renderNodes = (nodes: Collection[], depth = 0): React.ReactNode =>
+    nodes.map((col) => {
+      const children = childrenMap.get(col.id) ?? [];
       const isExpanded = !collapsed.has(col.id);
       const isSelected = filters.collectionId === col.id;
       const isDragOver = dragOverId === col.id;
@@ -63,62 +56,50 @@ export function CollectionsTree() {
       return (
         <div key={col.id}>
           <div
-            style={{ paddingLeft: `${depth * 12 + 6}px` }}
-            draggable
-            onDragStart={(e) => {
-              e.dataTransfer.setData('application/fontastic-collection', String(col.id));
-              e.dataTransfer.effectAllowed = 'move';
-            }}
+            style={{ paddingLeft: `${depth * 12 + 10}px` }}
             onDragOver={(e) => {
-              e.preventDefault();
-              setDragOverId(col.id);
+              if (
+                e.dataTransfer.types.includes('application/fontastic-font') ||
+                e.dataTransfer.types.includes('application/fontastic-collection')
+              ) {
+                e.preventDefault();
+                setDragOverId(col.id);
+              }
             }}
             onDragLeave={() => setDragOverId(null)}
             onDrop={(e) => {
               e.preventDefault();
-              e.stopPropagation();
               setDragOverId(null);
-
-              const fontIdStr = e.dataTransfer.getData('application/fontastic-font');
-              if (fontIdStr) {
-                const fontId = parseInt(fontIdStr, 10);
-                if (!Number.isNaN(fontId)) {
-                  void addFontToCollection(col.id, fontId);
-                }
-                return;
-              }
-
-              const draggedColStr = e.dataTransfer.getData('application/fontastic-collection');
-              if (draggedColStr) {
-                const draggedId = parseInt(draggedColStr, 10);
+              const fontIdRaw = e.dataTransfer.getData('application/fontastic-font');
+              const colIdRaw = e.dataTransfer.getData('application/fontastic-collection');
+              if (fontIdRaw) {
+                const fontId = parseInt(fontIdRaw, 10);
+                if (!Number.isNaN(fontId)) void addFontToCollection(col.id, fontId);
+              } else if (colIdRaw) {
+                const draggedId = parseInt(colIdRaw, 10);
                 if (!Number.isNaN(draggedId) && draggedId !== col.id) {
                   void updateCollection(draggedId, undefined, col.id);
                 }
               }
             }}
             className={cn(
-              'group flex items-center gap-1 rounded-lg pr-1.5 py-1 text-xs transition-colors',
+              'group flex items-center gap-1.5 rounded-xl pr-2 py-1.5 text-[12.5px] transition-colors',
               isDragOver
-                ? 'ring-1 ring-primary bg-primary/15'
+                ? 'bg-accent text-foreground'
                 : isSelected
-                  ? 'bg-primary/15 text-primary font-medium'
-                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                  ? 'bg-accent text-foreground font-medium'
+                  : 'text-foreground/80 hover:bg-accent/60 hover:text-foreground'
             )}
           >
-            {children.length > 0 ? (
+            {children.length > 0 && (
               <button
+                type="button"
                 onClick={() => toggleExpand(col.id)}
-                className="rounded p-0.5 hover:bg-background"
+                className="rounded px-1 text-[10px] text-muted-foreground hover:bg-background hover:text-foreground shrink-0"
                 aria-label="Toggle sub-collections"
               >
-                {isExpanded ? (
-                  <ChevronDown className="h-3 w-3" />
-                ) : (
-                  <ChevronRight className="h-3 w-3" />
-                )}
+                {isExpanded ? '▾' : '▸'}
               </button>
-            ) : (
-              <span className="w-4 shrink-0" />
             )}
 
             <button
@@ -129,51 +110,39 @@ export function CollectionsTree() {
                   tagId: null,
                 })
               }
-              className="flex flex-1 min-w-0 items-center gap-1.5 text-left"
+              className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left"
             >
-              <Folder className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{col.name}</span>
-              {typeof col.font_count === 'number' && col.font_count > 0 && (
-                <span className="ml-auto text-[10px] text-muted-foreground tabular-nums">
-                  {col.font_count}
-                </span>
-              )}
             </button>
 
-            <div className="hidden items-center gap-0.5 group-hover:flex shrink-0">
-              <button
-                onClick={() => void activateCollection(col.id, true)}
-                className="rounded p-0.5 hover:bg-background hover:text-primary"
-                title="Activate collection"
-                aria-label="Activate collection"
-              >
-                <Power className="h-3 w-3" />
-              </button>
-              <button
-                onClick={() => setCreateParentId(col.id)}
-                className="rounded p-0.5 hover:bg-background hover:text-primary"
-                title="Add sub-collection"
-                aria-label="Add sub-collection"
-              >
-                <FolderPlus className="h-3 w-3" />
-              </button>
-              <button
-                onClick={() => setEditingCol(col)}
-                className="rounded p-0.5 hover:bg-background hover:text-primary"
-                title="Rename collection"
-                aria-label="Rename collection"
-              >
-                <Edit2 className="h-3 w-3" />
-              </button>
-              <button
-                onClick={() => setRemovingCol(col)}
-                className="rounded p-0.5 hover:bg-background hover:text-destructive"
-                title="Delete collection"
-                aria-label="Delete collection"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            </div>
+            <TileActionsMenu
+              ariaLabel={`More actions for ${col.name}`}
+              menuLabel={`Actions for ${col.name}`}
+              items={[
+                {
+                  id: 'activate',
+                  label: 'Activate collection',
+                  disabled: Boolean(activationProgress),
+                  onSelect: () => void activateCollection(col.id, true),
+                },
+                {
+                  id: 'add-child',
+                  label: 'Add sub-collection',
+                  onSelect: () => setCreateParentId(col.id),
+                },
+                {
+                  id: 'rename',
+                  label: 'Rename collection',
+                  onSelect: () => setEditingCol(col),
+                },
+                {
+                  id: 'delete',
+                  label: 'Delete collection',
+                  destructive: true,
+                  onSelect: () => setRemovingCol(col),
+                },
+              ]}
+            />
           </div>
 
           {children.length > 0 && isExpanded && (
@@ -186,12 +155,12 @@ export function CollectionsTree() {
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between px-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
           Collections
         </span>
         <button
           onClick={() => setCreateParentId(null)}
-          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           title="New Collection"
           aria-label="New Collection"
         >
@@ -203,7 +172,7 @@ export function CollectionsTree() {
         {collections.length === 0 ? (
           <button
             onClick={() => setCreateParentId(null)}
-            className="w-full rounded-lg border border-dashed px-2.5 py-2 text-left text-[11px] text-muted-foreground hover:border-primary hover:text-foreground transition-colors"
+            className="w-full rounded-xl bg-muted/70 px-2.5 py-2 text-left text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
           >
             + New Collection (drag fonts here)
           </button>
@@ -226,7 +195,7 @@ export function CollectionsTree() {
         open={editingCol !== null}
         title="Rename Collection"
         defaultValue={editingCol?.name || ''}
-        confirmLabel="Save"
+        confirmLabel="Rename"
         onConfirm={(name) => {
           if (editingCol) void updateCollection(editingCol.id, name);
         }}
@@ -238,7 +207,7 @@ export function CollectionsTree() {
         title="Delete Collection"
         message={
           removingCol
-            ? `Delete collection "${removingCol.name}" and any nested sub-collections? Your font files will remain in the library.`
+            ? `Delete collection "${removingCol.name}"? Font files on disk are not touched.`
             : ''
         }
         confirmLabel="Delete"

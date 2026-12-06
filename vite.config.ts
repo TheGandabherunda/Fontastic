@@ -12,8 +12,34 @@ export default defineConfig({
     },
   },
   build: {
+    target: 'chrome126',
     outDir: 'out/renderer',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (!normalized.includes('/node_modules/')) return undefined;
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/scheduler/')
+          ) {
+            return 'vendor-react';
+          }
+          if (normalized.includes('/node_modules/@radix-ui/')) {
+            return 'vendor-radix';
+          }
+          if (normalized.includes('/node_modules/lucide-react/')) {
+            return 'vendor-icons';
+          }
+          if (normalized.includes('/node_modules/zustand/')) {
+            return 'vendor-state';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     port: 5124,

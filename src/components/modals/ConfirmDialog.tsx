@@ -23,7 +23,7 @@ export function ConfirmDialog({
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-card p-5 text-card-foreground shadow-xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card p-5 text-card-foreground shadow-xl">
           <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
           <Dialog.Description className="mt-2 text-sm text-muted-foreground">
             {message}
@@ -32,7 +32,7 @@ export function ConfirmDialog({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+              className="rounded-xl bg-muted px-3 py-1.5 text-xs font-medium hover:bg-accent"
             >
               Cancel
             </button>

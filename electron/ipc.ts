@@ -14,16 +14,18 @@ import type {
 } from '@shared/types';
 import {
   activateFontById,
-  deactivateAllFonts,
+  cancelActiveBatchActivation,
+  deactivateAllFontsAsync,
   deactivateFontById,
   getDescendantCollectionIds,
   refreshWindowsInstalledFlags,
-  setBatchActivation,
+  setBatchActivationAsync,
 } from './activation';
 import { buildFontQuery, getDb, getSettings, updateSettings } from './db';
-import { getFontGlyphs } from './fonts';
+import { FONT_CATEGORIES, getFontGlyphs } from './fonts';
 import { downloadGoogleFont, listGoogleFonts, removeCachedGoogleFont } from './googleFonts';
-import { getLogsDir, getRecentErrors, logError, logInfo } from './logger';
+import { logError, getLogsDir, getRecentErrors, logInfo } from './logger';
+import { isProductionBuild } from './runtime';
 import { runScanInWorker } from './scanRunner';
 import { getWindowsSystemFontsFolder } from './scanner';
 import { checkForUpdates, installUpdate } from './updater';
@@ -50,6 +52,7 @@ const getFontsSchema = z
     limit: z.number().int().positive().nullable().optional(),
     offset: z.number().int().nonnegative().nullable().optional(),
     search: z.string().nullable().optional(),
+    category: z.string().nullable().optional(),
     style: z.string().nullable().optional(),
     weight: z.number().int().nullable().optional(),
     width: z.number().int().nullable().optional(),
@@ -113,6 +116,7 @@ const settingsUpdateSchema = z.object({
   deactivateOnQuit: z.boolean().optional(),
   onboardingCompleted: z.boolean().optional(),
   checkUpdatesOnStartup: z.boolean().optional(),
+  showVariantsSeparately: z.boolean().optional(),
 });
 
 export function getDiagnosticsInfo(): DiagnosticsInfo {
@@ -234,6 +238,45 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
 
   ipcMain.handle('app:check-for-updates', async () => checkForUpdates());
   ipcMain.handle('app:install-update', async () => installUpdate());
+  ipcMain.handle('app:is-devtools-enabled', async () => !isProductionBuild());
+  ipcMain.handle('app:toggle-devtools', async () => {
+    if (isProductionBuild()) {
+      return false;
+    }
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.toggleDevTools();
+      return true;
+    }
+    return false;
+  });
+
+  // Frameless window controls
+  ipcMain.handle('window:minimize', async () => {
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) win.minimize();
+  });
+
+  ipcMain.handle('window:maximize-toggle', async () => {
+    const win = getMainWindow();
+    if (!win || win.isDestroyed()) return false;
+    if (win.isMaximized()) {
+      win.unmaximize();
+      return false;
+    }
+    win.maximize();
+    return true;
+  });
+
+  ipcMain.handle('window:close', async () => {
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) win.close();
+  });
+
+  ipcMain.handle('window:is-maximized', async () => {
+    const win = getMainWindow();
+    return Boolean(win && !win.isDestroyed() && win.isMaximized());
+  });
 
   // Settings
   ipcMain.handle('settings:get-all', async () => getSettings(db));
@@ -327,7 +370,17 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
         .all(validated.id) as Array<{ id: number }>
     ).map((r) => r.id);
     if (activeIds.length > 0) {
-      setBatchActivation(activeIds, false);
+      const folder = db
+        .prepare(`SELECT path FROM source_folders WHERE id = ?`)
+        .get(validated.id) as { path: string } | undefined;
+      const folderName = folder?.path.split(/[\\/]/).filter(Boolean).pop() || 'folder';
+      const batchRes = await setBatchActivationAsync(activeIds, false, {
+        label: folderName,
+        onProgress: (ev) => sendToRenderer('activation:progress', ev),
+      });
+      if (batchRes.cancelled) {
+        return { success: false };
+      }
     }
     stopWatcher(validated.id);
     db.prepare(`DELETE FROM source_folders WHERE id = ?`).run(validated.id);
@@ -341,6 +394,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     const { sql, params } = buildFontQuery({
       ...validated,
       search: validated.search ?? undefined,
+      category: validated.category ?? undefined,
       style: validated.style ?? undefined,
       language: validated.language ?? undefined,
       foundry: validated.foundry ?? undefined,
@@ -359,6 +413,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       {
         ...validated,
         search: validated.search ?? undefined,
+        category: validated.category ?? undefined,
         style: validated.style ?? undefined,
         language: validated.language ?? undefined,
         foundry: validated.foundry ?? undefined,
@@ -375,53 +430,41 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   });
 
   ipcMain.handle('fonts:facets', async (): Promise<FontFilterFacets> => {
-    const styles = (
-      db
-        .prepare(
-          `SELECT DISTINCT subfamily FROM fonts WHERE is_corrupt = 0 AND subfamily != '' ORDER BY subfamily`
-        )
-        .all() as Array<{ subfamily: string }>
-    ).map((r) => r.subfamily);
-    const weights = (
-      db
-        .prepare(
-          `SELECT DISTINCT weight FROM fonts WHERE is_corrupt = 0 AND weight IS NOT NULL ORDER BY weight`
-        )
-        .all() as Array<{ weight: number }>
-    ).map((r) => r.weight);
-    const widths = (
-      db
-        .prepare(
-          `SELECT DISTINCT width FROM fonts WHERE is_corrupt = 0 AND width IS NOT NULL ORDER BY width`
-        )
-        .all() as Array<{ width: number }>
-    ).map((r) => r.width);
-    const foundries = (
-      db
-        .prepare(
-          `SELECT DISTINCT foundry FROM fonts WHERE is_corrupt = 0 AND foundry IS NOT NULL AND foundry != '' ORDER BY foundry`
-        )
-        .all() as Array<{ foundry: string }>
-    ).map((r) => r.foundry);
-
-    const langRows = db
-      .prepare(
-        `SELECT DISTINCT languages FROM fonts WHERE is_corrupt = 0 AND languages IS NOT NULL`
-      )
-      .all() as Array<{ languages: string }>;
+    const categorySet = new Set<string>();
+    const styleSet = new Set<string>();
+    const weightSet = new Set<number>();
+    const widthSet = new Set<number>();
+    const foundrySet = new Set<string>();
     const langSet = new Set<string>();
-    for (const r of langRows) {
-      try {
-        const arr = JSON.parse(r.languages) as string[];
-        for (const l of arr) langSet.add(l);
-      } catch {
-        // skip invalid JSON
+    let totalCount = 0;
+
+    const stmt = db.prepare(
+      `SELECT category, subfamily, weight, width, foundry, languages FROM fonts WHERE is_corrupt = 0`
+    );
+    for (const row of stmt.iterate() as IterableIterator<{
+      category: string | null;
+      subfamily: string;
+      weight: number | null;
+      width: number | null;
+      foundry: string | null;
+      languages: string | null;
+    }>) {
+      totalCount++;
+      if (row.category) categorySet.add(row.category);
+      if (row.subfamily) styleSet.add(row.subfamily);
+      if (row.weight != null) weightSet.add(row.weight);
+      if (row.width != null) widthSet.add(row.width);
+      if (row.foundry) foundrySet.add(row.foundry);
+      if (row.languages) {
+        try {
+          const arr = JSON.parse(row.languages) as string[];
+          for (let i = 0; i < arr.length; i++) langSet.add(arr[i]);
+        } catch {
+          // skip invalid JSON
+        }
       }
     }
 
-    const totalCount = (
-      db.prepare(`SELECT COUNT(*) AS c FROM fonts WHERE is_corrupt = 0`).get() as { c: number }
-    ).c;
     const corruptCount = (
       db.prepare(`SELECT COUNT(*) AS c FROM fonts WHERE is_corrupt = 1`).get() as { c: number }
     ).c;
@@ -438,11 +481,17 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
         .get() as { c: number }
     ).c;
 
+    const orderedCategories = FONT_CATEGORIES.filter((c) => categorySet.has(c));
+    const extraCategories = Array.from(categorySet)
+      .filter((c) => !(FONT_CATEGORIES as readonly string[]).includes(c))
+      .sort();
+
     return {
-      styles,
-      weights,
-      widths,
-      foundries,
+      categories: [...orderedCategories, ...extraCategories],
+      styles: Array.from(styleSet).sort(),
+      weights: Array.from(weightSet).sort((a, b) => a - b),
+      widths: Array.from(widthSet).sort((a, b) => a - b),
+      foundries: Array.from(foundrySet).sort(),
       languages: Array.from(langSet).sort(),
       totalCount,
       corruptCount,
@@ -491,25 +540,38 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   });
 
   ipcMain.handle('fonts:duplicates', async () => {
-    const groups = db
+    const rows = db
       .prepare(
         `
-        SELECT content_hash, COUNT(*) AS count
-        FROM fonts
+        SELECT * FROM fonts
         WHERE is_corrupt = 0
-        GROUP BY content_hash
-        HAVING COUNT(*) > 1
-        ORDER BY count DESC
+          AND content_hash IN (
+            SELECT content_hash
+            FROM fonts
+            WHERE is_corrupt = 0
+            GROUP BY content_hash
+            HAVING COUNT(*) > 1
+          )
+        ORDER BY family COLLATE NOCASE, subfamily COLLATE NOCASE
       `
       )
-      .all() as Array<{ content_hash: string; count: number }>;
+      .all() as FontItem[];
 
-    const stmt = db.prepare(`SELECT * FROM fonts WHERE is_corrupt = 0 AND content_hash = ?`);
-    const result: DuplicateGroup[] = groups.map((g) => ({
-      content_hash: g.content_hash,
-      count: g.count,
-      fonts: stmt.all(g.content_hash) as FontItem[],
-    }));
+    const byHash = new Map<string, FontItem[]>();
+    for (const row of rows) {
+      const list = byHash.get(row.content_hash);
+      if (list) list.push(row);
+      else byHash.set(row.content_hash, [row]);
+    }
+
+    const result: DuplicateGroup[] = Array.from(byHash.entries())
+      .map(([content_hash, fonts]) => ({
+        content_hash,
+        count: fonts.length,
+        fonts,
+      }))
+      .sort((a, b) => b.count - a.count);
+
     return result;
   });
 
@@ -586,13 +648,18 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
         id: number;
       }>
     ).map((r) => r.id);
-    return setBatchActivation(ids, active);
+    return setBatchActivationAsync(ids, active, {
+      label: family,
+      onProgress: (ev) => sendToRenderer('activation:progress', ev),
+    });
   });
 
   ipcMain.handle('activation:activate-collection', async (_, payload: unknown) => {
     const { collectionId, active } = z
       .object({ collectionId: z.number().int().positive(), active: z.boolean() })
       .parse(payload);
+    const col = db.prepare(`SELECT name FROM collections WHERE id = ?`).get(collectionId) as
+      { name: string } | undefined;
     const colIds = getDescendantCollectionIds(collectionId);
     const placeholders = colIds.map(() => '?').join(',');
     const ids = (
@@ -607,23 +674,39 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
         )
         .all(colIds) as Array<{ id: number }>
     ).map((r) => r.id);
-    return setBatchActivation(ids, active);
+    return setBatchActivationAsync(ids, active, {
+      label: col?.name || 'Collection',
+      onProgress: (ev) => sendToRenderer('activation:progress', ev),
+    });
   });
 
   ipcMain.handle('activation:activate-folder', async (_, payload: unknown) => {
     const { folderId, active } = z
       .object({ folderId: z.number().int().positive(), active: z.boolean() })
       .parse(payload);
+    const folder = db.prepare(`SELECT path FROM source_folders WHERE id = ?`).get(folderId) as
+      { path: string } | undefined;
+    const folderName = folder?.path.split(/[\\/]/).filter(Boolean).pop() || 'Folder';
     const ids = (
       db
         .prepare(`SELECT id FROM fonts WHERE source_folder_id = ? AND is_corrupt = 0`)
         .all(folderId) as Array<{ id: number }>
     ).map((r) => r.id);
-    return setBatchActivation(ids, active);
+    return setBatchActivationAsync(ids, active, {
+      label: folderName,
+      onProgress: (ev) => sendToRenderer('activation:progress', ev),
+    });
   });
 
   ipcMain.handle('activation:deactivate-all', async () => {
-    return deactivateAllFonts(true);
+    return deactivateAllFontsAsync({
+      label: 'All active fonts',
+      onProgress: (ev) => sendToRenderer('activation:progress', ev),
+    });
+  });
+
+  ipcMain.handle('activation:cancel', async () => {
+    return { cancelling: cancelActiveBatchActivation() };
   });
 
   ipcMain.handle('activation:list-activated', async () => {

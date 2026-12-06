@@ -46,6 +46,7 @@ export interface FontItem {
   is_google_font: number;
   google_family: string | null;
   installed_in_windows: number;
+  category?: string | null;
 }
 
 export interface Collection {
@@ -63,6 +64,7 @@ export interface Tag {
 
 export interface FontFilters {
   search: string;
+  category: string;
   style: string;
   weight: number | null;
   width: number | null;
@@ -81,6 +83,7 @@ export interface FontFilters {
 }
 
 export interface FontFilterFacets {
+  categories: string[];
   styles: string[];
   weights: number[];
   widths: number[];
@@ -107,6 +110,24 @@ export interface BatchActivationResult {
   deactivated: number;
   skippedWindowsInstalled: number;
   failed: number;
+  total: number;
+  processed: number;
+  cancelled: boolean;
+}
+
+export interface ActivationProgressEvent {
+  jobId: string;
+  mode: 'activate' | 'deactivate';
+  label: string;
+  processed: number;
+  total: number;
+  activated: number;
+  deactivated: number;
+  skippedWindowsInstalled: number;
+  failed: number;
+  cancelling: boolean;
+  cancelled: boolean;
+  done: boolean;
 }
 
 export interface GlyphInfo {
@@ -149,6 +170,7 @@ export interface AppSettings {
   deactivateOnQuit: boolean;
   onboardingCompleted: boolean;
   checkUpdatesOnStartup: boolean;
+  showVariantsSeparately: boolean;
 }
 
 export interface DiagnosticsInfo {
@@ -198,6 +220,14 @@ export interface FontasticAPI {
     openExternal: (url: string) => Promise<boolean>;
     checkForUpdates: () => Promise<UpdateStatusEvent>;
     installUpdate: () => Promise<boolean>;
+    isDevToolsEnabled: () => Promise<boolean>;
+    toggleDevTools: () => Promise<boolean>;
+  };
+  window: {
+    minimize: () => Promise<void>;
+    maximizeToggle: () => Promise<boolean>;
+    close: () => Promise<void>;
+    isMaximized: () => Promise<boolean>;
   };
   settings: {
     getAll: () => Promise<AppSettings>;
@@ -239,6 +269,7 @@ export interface FontasticAPI {
     activateCollection: (collectionId: number, active: boolean) => Promise<BatchActivationResult>;
     activateFolder: (folderId: number, active: boolean) => Promise<BatchActivationResult>;
     deactivateAll: () => Promise<BatchActivationResult>;
+    cancel: () => Promise<{ cancelling: boolean }>;
     listActivated: () => Promise<ActivatedFont[]>;
   };
   collections: {
@@ -265,8 +296,10 @@ export interface FontasticAPI {
   };
   on: {
     scanProgress: (cb: (event: ScanProgressEvent) => void) => () => void;
+    activationProgress: (cb: (event: ActivationProgressEvent) => void) => () => void;
     watchEvent: (cb: (event: WatchEvent) => void) => () => void;
     updateStatus: (cb: (event: UpdateStatusEvent) => void) => () => void;
     menuAction: (cb: (action: string) => void) => () => void;
+    windowMaximized: (cb: (maximized: boolean) => void) => () => void;
   };
 }

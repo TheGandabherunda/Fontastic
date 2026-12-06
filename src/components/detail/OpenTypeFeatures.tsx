@@ -81,7 +81,7 @@ export function OpenTypeFeatures({ font }: { font: FontItem }) {
         {featureSettings && (
           <button
             onClick={() => setFeatureSettings('')}
-            className="text-xs text-destructive hover:underline"
+            className="text-xs text-muted-foreground hover:text-foreground hover:underline"
           >
             Clear
           </button>
@@ -98,10 +98,8 @@ export function OpenTypeFeatures({ font }: { font: FontItem }) {
               key={tag}
               onClick={() => toggleFeature(tag)}
               className={cn(
-                'flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors',
-                isOn
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'bg-card hover:bg-accent'
+                'flex flex-col items-start rounded-xl px-3 py-2 text-left transition-colors',
+                isOn ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-accent'
               )}
             >
               <span className="font-mono text-xs font-semibold">{tag}</span>

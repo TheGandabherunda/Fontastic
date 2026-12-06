@@ -1,22 +1,19 @@
 import React from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import type { FontItem } from '@shared/types';
+import { CustomDropdown } from '@/components/ui/custom-dropdown';
 import { api } from '@/lib/api';
 import { loadFontFace } from '@/lib/fontPreview';
 import { useFontStore } from '@/stores/fontStore';
 
-function CompareCard({ font, onUnpin }: { font: FontItem; onUnpin: (id: number) => void }) {
-  const {
-    previewText,
-    previewFontSize,
-    previewLineHeight,
-    previewAlign,
-    previewTextColor,
-    previewBgColor,
-    featureSettings,
-    variableAxes,
-  } = useFontStore();
+function CompareCard({ font, onRemove }: { font: FontItem; onRemove: (id: number) => void }) {
+  const { sampleText, fontSize } = useFontStore(
+    useShallow((s) => ({
+      sampleText: s.sampleText,
+      fontSize: s.fontSize,
+    }))
+  );
 
   const [loadedFamily, setLoadedFamily] = React.useState('inherit');
 
@@ -30,12 +27,8 @@ function CompareCard({ font, onUnpin }: { font: FontItem; onUnpin: (id: number) 
     };
   }, [font.id, font.file_path]);
 
-  const variationSettings = Object.entries(variableAxes)
-    .map(([tag, val]) => `"${tag}" ${val}`)
-    .join(', ');
-
   return (
-    <div className="flex flex-col rounded-xl border bg-card p-3">
+    <div className="flex flex-col rounded-2xl bg-card p-3.5">
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="truncate text-xs font-semibold">{font.family}</div>
@@ -44,54 +37,71 @@ function CompareCard({ font, onUnpin }: { font: FontItem; onUnpin: (id: number) 
           </div>
         </div>
         <button
-          onClick={() => onUnpin(font.id)}
-          className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          aria-label="Unpin font"
+          type="button"
+          onClick={() => onRemove(font.id)}
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label={`Remove ${font.family} from comparison`}
         >
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
       <div
-        className="min-h-[110px] flex-1 overflow-auto rounded-lg border p-3 whitespace-pre-wrap break-words"
+        className="min-h-[110px] flex-1 overflow-auto rounded-xl bg-muted/40 p-3 text-foreground whitespace-pre-wrap break-words"
         style={{
           fontFamily: `"${loadedFamily}", sans-serif`,
-          fontSize: `${previewFontSize}px`,
-          lineHeight: previewLineHeight,
-          textAlign: previewAlign,
-          color: previewTextColor,
-          backgroundColor: previewBgColor,
-          fontFeatureSettings: featureSettings || undefined,
-          fontVariationSettings: variationSettings || undefined,
+          fontSize: `${fontSize}px`,
+          lineHeight: 1.35,
         }}
       >
-        {previewText}
+        {sampleText || font.family}
       </div>
     </div>
   );
 }
 
-export function CompareView({ expanded = false }: { expanded?: boolean }) {
-  const {
-    fonts,
-    pinnedFonts,
-    togglePin,
-    clearPinned,
-    previewText,
-    previewFontSize,
-    previewLineHeight,
-    setPreviewText,
-    setPreviewFontSize,
-    setPreviewLineHeight,
-  } = useFontStore();
+export function CompareView() {
+  const { fonts, pinnedFonts, addCompareFont, togglePin, clearPinned } = useFontStore(
+    useShallow((s) => ({
+      fonts: s.fonts,
+      pinnedFonts: s.pinnedFonts,
+      addCompareFont: s.addCompareFont,
+      togglePin: s.togglePin,
+      clearPinned: s.clearPinned,
+    }))
+  );
 
+  const [libraryFonts, setLibraryFonts] = React.useState<FontItem[]>(fonts);
   const [resolvedPinned, setResolvedPinned] = React.useState<FontItem[]>([]);
 
   React.useEffect(() => {
     let active = true;
-    const fromCurrent = fonts.filter((f) => pinnedFonts.includes(f.id));
-    if (fromCurrent.length === pinnedFonts.length) {
-      setResolvedPinned(fromCurrent);
+    void api.fonts
+      .list({})
+      .then((all) => {
+        if (active && all.length > 0) setLibraryFonts(all);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allKnownFonts = React.useMemo(() => {
+    const byId = new Map<number, FontItem>();
+    for (const f of libraryFonts) byId.set(f.id, f);
+    for (const f of fonts) byId.set(f.id, f);
+    return Array.from(byId.values()).sort(
+      (a, b) => a.family.localeCompare(b.family) || (a.weight || 400) - (b.weight || 400)
+    );
+  }, [libraryFonts, fonts]);
+
+  React.useEffect(() => {
+    let active = true;
+    const byId = new Map(allKnownFonts.map((f) => [f.id, f]));
+    const resolved = pinnedFonts.map((id) => byId.get(id)).filter((f): f is FontItem => Boolean(f));
+    if (resolved.length === pinnedFonts.length) {
+      setResolvedPinned(resolved);
       return;
     }
     void Promise.all(pinnedFonts.map((id) => api.fonts.getById(id))).then((items) => {
@@ -100,95 +110,77 @@ export function CompareView({ expanded = false }: { expanded?: boolean }) {
     return () => {
       active = false;
     };
-  }, [fonts, pinnedFonts]);
+  }, [allKnownFonts, pinnedFonts]);
 
-  if (pinnedFonts.length === 0) {
-    return (
-      <div className="flex h-40 flex-col items-center justify-center text-center text-xs text-muted-foreground">
-        <p className="font-medium text-foreground">No pinned fonts to compare</p>
-        <p className="mt-1">Click the compare icon on any font card to pin it side by side.</p>
-      </div>
-    );
-  }
+  const addableOptions = React.useMemo(
+    () =>
+      allKnownFonts
+        .filter((f) => !pinnedFonts.includes(f.id))
+        .map((f) => ({
+          value: String(f.id),
+          label: `${f.family} — ${f.subfamily || 'Regular'}`,
+        })),
+    [allKnownFonts, pinnedFonts]
+  );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold">Pinned Fonts ({resolvedPinned.length})</span>
-        <button onClick={clearPinned} className="text-xs text-destructive hover:underline">
-          Unpin all
-        </button>
-      </div>
+    <div
+      className="flex flex-1 flex-col overflow-hidden bg-background"
+      data-testid="compare-screen-view"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5 shrink-0">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg font-semibold tracking-tight text-foreground">Compare Fonts</h1>
+          <p className="text-xs text-muted-foreground">
+            Add fonts from your library to inspect them side by side using the footer sample text.
+          </p>
+        </div>
 
-      <div className="grid grid-cols-1 gap-2 rounded-lg border bg-muted/30 p-3 text-xs sm:grid-cols-3">
-        <div className="sm:col-span-1">
-          <label className="text-[11px] font-medium text-muted-foreground">Text</label>
-          <input
-            type="text"
-            value={previewText}
-            onChange={(e) => setPreviewText(e.target.value)}
-            className="mt-1 w-full rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-primary"
-          />
-        </div>
-        <div>
-          <label className="text-[11px] font-medium text-muted-foreground">Size (px)</label>
-          <input
-            type="number"
-            min={12}
-            max={120}
-            value={previewFontSize}
-            onChange={(e) => setPreviewFontSize(parseInt(e.target.value, 10) || 36)}
-            className="mt-1 w-full rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-primary"
-          />
-        </div>
-        <div>
-          <label className="text-[11px] font-medium text-muted-foreground">Line Height</label>
-          <input
-            type="number"
-            step={0.1}
-            min={0.8}
-            max={3}
-            value={previewLineHeight}
-            onChange={(e) => setPreviewLineHeight(parseFloat(e.target.value) || 1.4)}
-            className="mt-1 w-full rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-primary"
-          />
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-60 sm:w-72">
+            <CustomDropdown
+              value=""
+              placeholder={
+                addableOptions.length > 0 ? 'Add font to compare...' : 'All library fonts added'
+              }
+              onChange={(val) => {
+                if (val) addCompareFont(parseInt(val, 10));
+              }}
+              options={addableOptions}
+              searchPlaceholder="Search library fonts..."
+              ariaLabel="Add font to compare"
+            />
+          </div>
+
+          {resolvedPinned.length > 0 && (
+            <button
+              type="button"
+              onClick={clearPinned}
+              className="h-8 rounded-xl bg-muted px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              Clear all
+            </button>
+          )}
         </div>
       </div>
 
-      <div
-        className={expanded ? 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3' : 'space-y-3'}
-      >
-        {resolvedPinned.map((font) => (
-          <CompareCard key={font.id} font={font} onUnpin={togglePin} />
-        ))}
+      <div className="flex-1 overflow-y-auto p-5">
+        {resolvedPinned.length === 0 ? (
+          <div className="flex h-44 flex-col items-center justify-center rounded-2xl bg-card/60 p-6 text-center text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">No fonts added yet</p>
+            <p className="mt-1">
+              Use &ldquo;Add font to compare...&rdquo; above to select fonts for side-by-side
+              comparison.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {resolvedPinned.map((font) => (
+              <CompareCard key={font.id} font={font} onRemove={togglePin} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
-  );
-}
-
-export function CompareModal() {
-  const { activeModal, setActiveModal } = useFontStore();
-  const open = activeModal === 'compare';
-
-  return (
-    <Dialog.Root open={open} onOpenChange={(next) => !next && setActiveModal(null)}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[92vw] max-w-5xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border bg-card p-6 text-card-foreground shadow-2xl">
-          <div className="flex items-center justify-between border-b pb-3 mb-4">
-            <Dialog.Title className="text-base font-semibold">
-              Side-by-Side Font Comparison
-            </Dialog.Title>
-            <button
-              onClick={() => setActiveModal(null)}
-              className="rounded-lg p-1 text-muted-foreground hover:bg-accent"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <CompareView expanded />
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }

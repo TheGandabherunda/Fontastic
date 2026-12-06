@@ -30,7 +30,7 @@ export class ErrorBoundary extends React.Component<
 
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-background p-6 text-foreground">
-        <div className="max-w-md rounded-xl border bg-card p-6 shadow-lg space-y-4">
+        <div className="max-w-md rounded-2xl bg-card p-6 shadow-lg space-y-4">
           <div className="flex items-center gap-3 text-destructive">
             <AlertTriangle className="h-6 w-6 shrink-0" />
             <h1 className="text-lg font-semibold">Something went wrong</h1>
@@ -47,21 +47,21 @@ export class ErrorBoundary extends React.Component<
           <div className="flex flex-wrap gap-2 pt-2">
             <button
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:opacity-90"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reload App
             </button>
             <button
               onClick={() => void window.electronAPI?.app.copyDiagnostics()}
-              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-accent"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-2 text-xs font-medium hover:bg-accent"
             >
               <Copy className="h-3.5 w-3.5" />
               Copy Diagnostics
             </button>
             <button
               onClick={() => void window.electronAPI?.app.openLogsFolder()}
-              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-accent"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-2 text-xs font-medium hover:bg-accent"
             >
               <FolderOpen className="h-3.5 w-3.5" />
               Open Logs

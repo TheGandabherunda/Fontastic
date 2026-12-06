@@ -29,12 +29,12 @@ export function startWatcher(
       source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
       family, subfamily, full_name, postscript_name, weight, width, italic,
       is_variable, axes, glyph_count, foundry, license, designer, copyright, version_str,
-      features, languages, is_corrupt, error_message, updated_at
+      features, languages, category, is_corrupt, error_message, updated_at
     ) VALUES (
       @source_folder_id, @file_path, @file_name, @face_index, @file_size, @mtime, @content_hash,
       @family, @subfamily, @full_name, @postscript_name, @weight, @width, @italic,
       @is_variable, @axes, @glyph_count, @foundry, @license, @designer, @copyright, @version_str,
-      @features, @languages, @is_corrupt, @error_message, datetime('now')
+      @features, @languages, @category, @is_corrupt, @error_message, datetime('now')
     )
     ON CONFLICT(source_folder_id, file_path, face_index) DO UPDATE SET
       file_size = excluded.file_size,
@@ -57,6 +57,7 @@ export function startWatcher(
       version_str = excluded.version_str,
       features = excluded.features,
       languages = excluded.languages,
+      category = excluded.category,
       is_corrupt = excluded.is_corrupt,
       error_message = excluded.error_message,
       updated_at = datetime('now')

@@ -1,5 +1,7 @@
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { ColorSwatchPicker } from '@/components/ui/color-picker';
+import { TAG_COLOR_TOKENS, useResolvedTheme } from '@/lib/themePalettes';
 
 interface PromptDialogProps {
   open: boolean;
@@ -20,12 +22,13 @@ export function PromptDialog({
   description,
   placeholder,
   defaultValue = '',
-  defaultColor = '#6366f1',
+  defaultColor = 'neutral',
   showColorPicker = false,
   confirmLabel = 'Save',
   onConfirm,
   onClose,
 }: PromptDialogProps) {
+  const resolvedTheme = useResolvedTheme();
   const [value, setValue] = React.useState(defaultValue);
   const [color, setColor] = React.useState(defaultColor);
 
@@ -48,7 +51,7 @@ export function PromptDialog({
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-card p-5 text-card-foreground shadow-xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card p-5 text-card-foreground shadow-xl">
           <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
           {description && (
             <Dialog.Description className="mt-1 text-xs text-muted-foreground">
@@ -56,30 +59,32 @@ export function PromptDialog({
             </Dialog.Description>
           )}
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-            <div className="flex items-center gap-2">
-              <input
-                autoFocus
-                type="text"
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                placeholder={placeholder}
-                className="flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-ring"
-              />
-              {showColorPicker && (
-                <input
-                  type="color"
+            <input
+              autoFocus
+              type="text"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={placeholder}
+              className="w-full rounded-xl bg-muted px-3 py-2 text-sm outline-none focus:bg-accent"
+            />
+            {showColorPicker && (
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-muted-foreground">Color</span>
+                <ColorSwatchPicker
+                  options={TAG_COLOR_TOKENS}
                   value={color}
-                  onChange={(e) => setColor(e.target.value)}
-                  className="h-9 w-10 cursor-pointer rounded border border-input bg-background p-0.5"
-                  aria-label="Color"
+                  resolvedTheme={resolvedTheme}
+                  onChange={setColor}
+                  ariaLabel="Tag color"
+                  size="sm"
                 />
-              )}
-            </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                className="rounded-xl bg-muted px-3 py-1.5 text-xs font-medium hover:bg-accent"
               >
                 Cancel
               </button>

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GlyphInfo, GlyphPage, VariableAxis } from '@shared/types';
+import { getDb } from './db';
 
 interface FontkitNameRecords {
   [key: string]: Record<string, string> | string | undefined;
@@ -27,13 +28,15 @@ interface FontkitFace {
   'OS/2'?: {
     usWeightClass?: number;
     usWidthClass?: number;
+    sFamilyClass?: number;
+    panose?: number[] | Uint8Array;
     fsSelection?: {
       italic?: boolean;
       oblique?: boolean;
       bold?: boolean;
     };
   };
-  post?: { italicAngle?: number };
+  post?: { italicAngle?: number; isFixedPitch?: number };
   GSUB?: { scriptList?: Array<{ tag: string }> };
   GPOS?: { scriptList?: Array<{ tag: string }> };
 }
@@ -44,6 +47,7 @@ interface FontkitCollection {
 
 interface FontkitModule {
   openSync: (filePath: string) => FontkitFace & FontkitCollection;
+  create?: (buffer: Buffer | Uint8Array) => FontkitFace & FontkitCollection;
 }
 
 let cachedFontkit: FontkitModule | null = null;
@@ -90,6 +94,7 @@ export interface ExtractedFontRecord {
   version_str: string | null;
   features: string | null;
   languages: string | null;
+  category?: string | null;
   is_corrupt: number;
   error_message: string | null;
   is_google_font?: number;
@@ -133,6 +138,276 @@ function pickNameRecord(records: FontkitNameRecords | undefined, key: string): s
     return typeof preferred === 'string' ? preferred.trim() || null : null;
   }
   return null;
+}
+
+export const FONT_CATEGORIES = [
+  'Serif',
+  'Sans Serif',
+  'Monospace',
+  'Display',
+  'Handwriting',
+  'Symbol',
+] as const;
+
+export type FontCategory = (typeof FONT_CATEGORIES)[number];
+
+export interface FontClassificationInput {
+  panose?: number[] | Uint8Array | null;
+  sFamilyClass?: number | null;
+  isFixedPitch?: number | boolean | null;
+  family?: string | null;
+  fullName?: string | null;
+  postscriptName?: string | null;
+  googleCategory?: string | null;
+}
+
+const GOOGLE_CATEGORY_MAP: Record<string, FontCategory> = {
+  serif: 'Serif',
+  'sans-serif': 'Sans Serif',
+  sans: 'Sans Serif',
+  monospace: 'Monospace',
+  mono: 'Monospace',
+  display: 'Display',
+  handwriting: 'Handwriting',
+};
+
+const MONO_NAME_RE =
+  /\b(mono|monospace|code|coding|console|consolas|courier|typewriter|fixed|menlo|monaco|inconsolata|jetbrains)\b/i;
+const HANDWRITING_NAME_RE =
+  /\b(script|handwriting|handwritten|brush|cursive|calligraph|signature|chalk|hand)\b/i;
+const SYMBOL_NAME_RE = /\b(symbol|symbols|icon|icons|dingbat|dingbats|emoji|wingding|webding)\b/i;
+const SANS_NAME_RE =
+  /\b(sans\s*serif|sans|grotesk|grotesque|gothic|helvetica|arial|verdana|tahoma|calibri|segoe|roboto|inter|lato|montserrat|poppins|ubuntu|nunito|raleway|futura|avenir|frutiger|univers|myriad|trebuchet)\b/i;
+const SERIF_NAME_RE =
+  /\b(serif|slab|antiqua|garamond|baskerville|bodoni|didot|caslon|century|clarendon|times|georgia|cambria|palatino|bookman|rockwell|merriweather|playfair|lora|charter|minion|jenson|clearface|cheltenham|centaur|centennial|cochin)\b/i;
+const DISPLAY_NAME_RE =
+  /\b(display|decorative|ornament|ornamental|poster|stencil|blackletter|fraktur|inline|outline|pixel|arcade|graffiti|comic|chiller)\b/i;
+
+export function classifyFontCategory(input: FontClassificationInput): FontCategory | null {
+  const gCat = input.googleCategory?.trim().toLowerCase();
+  if (gCat && GOOGLE_CATEGORY_MAP[gCat]) {
+    return GOOGLE_CATEGORY_MAP[gCat];
+  }
+
+  const fixed = input.isFixedPitch;
+  if (fixed === true || (typeof fixed === 'number' && fixed !== 0)) {
+    return 'Monospace';
+  }
+
+  const p = input.panose;
+  if (p && p.length >= 4) {
+    const familyType = Number(p[0]);
+    const serifStyle = Number(p[1]);
+    const proportion = Number(p[3]);
+
+    if (familyType === 2 && proportion === 9) {
+      return 'Monospace';
+    }
+    if (familyType === 3) return 'Handwriting';
+    if (familyType === 4) return 'Display';
+    if (familyType === 5) return 'Symbol';
+    if (familyType === 2) {
+      if (serifStyle >= 11 && serifStyle <= 13) return 'Sans Serif';
+      if (serifStyle >= 2 && serifStyle <= 10) return 'Serif';
+    }
+  }
+
+  if (typeof input.sFamilyClass === 'number' && input.sFamilyClass > 0) {
+    const classId = (input.sFamilyClass >> 8) & 0xff;
+    if (
+      classId === 1 ||
+      classId === 2 ||
+      classId === 3 ||
+      classId === 4 ||
+      classId === 5 ||
+      classId === 7
+    ) {
+      return 'Serif';
+    }
+    if (classId === 8) return 'Sans Serif';
+    if (classId === 9) return 'Display';
+    if (classId === 10) return 'Handwriting';
+    if (classId === 12) return 'Symbol';
+  }
+
+  const normalizedName =
+    `${input.family || ''} ${input.fullName || ''} ${input.postscriptName || ''}`
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/[-_]+/g, ' ');
+
+  if (MONO_NAME_RE.test(normalizedName)) return 'Monospace';
+  if (HANDWRITING_NAME_RE.test(normalizedName)) return 'Handwriting';
+  if (SYMBOL_NAME_RE.test(normalizedName)) return 'Symbol';
+  if (SANS_NAME_RE.test(normalizedName)) return 'Sans Serif';
+  if (SERIF_NAME_RE.test(normalizedName)) return 'Serif';
+  if (DISPLAY_NAME_RE.test(normalizedName)) return 'Display';
+
+  return null;
+}
+
+async function readSfntClassificationFromFile(
+  filePath: string,
+  faceIndex = 0
+): Promise<{ sFamilyClass: number | null; panose: number[] | null; isFixedPitch: number | null }> {
+  let fh: fs.promises.FileHandle | null = null;
+  try {
+    fh = await fs.promises.open(filePath, 'r');
+    const headBuf = Buffer.alloc(16);
+    const headRead = await fh.read(headBuf, 0, 16, 0);
+    if (headRead.bytesRead < 12) {
+      return { sFamilyClass: null, panose: null, isFixedPitch: null };
+    }
+
+    let offsetTablePos = 0;
+    if (headBuf.toString('ascii', 0, 4) === 'ttcf') {
+      const numFonts = headBuf.readUInt32BE(8);
+      if (faceIndex >= numFonts || numFonts > 128) {
+        return { sFamilyClass: null, panose: null, isFixedPitch: null };
+      }
+      const idxBuf = Buffer.alloc(4);
+      const idxRead = await fh.read(idxBuf, 0, 4, 12 + faceIndex * 4);
+      if (idxRead.bytesRead < 4) {
+        return { sFamilyClass: null, panose: null, isFixedPitch: null };
+      }
+      offsetTablePos = idxBuf.readUInt32BE(0);
+    }
+
+    const sfntBuf = Buffer.alloc(12);
+    const sfntRead = await fh.read(sfntBuf, 0, 12, offsetTablePos);
+    if (sfntRead.bytesRead < 12) {
+      return { sFamilyClass: null, panose: null, isFixedPitch: null };
+    }
+
+    const numTables = sfntBuf.readUInt16BE(4);
+    if (numTables === 0 || numTables > 128) {
+      return { sFamilyClass: null, panose: null, isFixedPitch: null };
+    }
+
+    const dirSize = numTables * 16;
+    const dirBuf = Buffer.alloc(dirSize);
+    const dirRead = await fh.read(dirBuf, 0, dirSize, offsetTablePos + 12);
+    if (dirRead.bytesRead < 16) {
+      return { sFamilyClass: null, panose: null, isFixedPitch: null };
+    }
+
+    let os2Offset = 0;
+    let os2Length = 0;
+    let postOffset = 0;
+    let postLength = 0;
+
+    const recordCount = Math.floor(dirRead.bytesRead / 16);
+    for (let i = 0; i < recordCount; i++) {
+      const base = i * 16;
+      const tag = dirBuf.toString('ascii', base, base + 4);
+      if (tag === 'OS/2') {
+        os2Offset = dirBuf.readUInt32BE(base + 8);
+        os2Length = dirBuf.readUInt32BE(base + 12);
+      } else if (tag === 'post') {
+        postOffset = dirBuf.readUInt32BE(base + 8);
+        postLength = dirBuf.readUInt32BE(base + 12);
+      }
+    }
+
+    let sFamilyClass: number | null = null;
+    let panose: number[] | null = null;
+    let isFixedPitch: number | null = null;
+
+    if (os2Offset > 0 && os2Length >= 42) {
+      const os2Slice = Buffer.alloc(12);
+      const os2Read = await fh.read(os2Slice, 0, 12, os2Offset + 30);
+      if (os2Read.bytesRead === 12) {
+        sFamilyClass = os2Slice.readInt16BE(0);
+        panose = Array.from(os2Slice.subarray(2, 12));
+      }
+    }
+
+    if (postOffset > 0 && postLength >= 16) {
+      const postSlice = Buffer.alloc(4);
+      const postRead = await fh.read(postSlice, 0, 4, postOffset + 12);
+      if (postRead.bytesRead === 4) {
+        isFixedPitch = postSlice.readUInt32BE(0);
+      }
+    }
+
+    return { sFamilyClass, panose, isFixedPitch };
+  } catch {
+    return { sFamilyClass: null, panose: null, isFixedPitch: null };
+  } finally {
+    if (fh) {
+      await fh.close().catch(() => {});
+    }
+  }
+}
+
+export async function backfillFontCategoriesAsync(): Promise<number> {
+  const db = getDb();
+  if (!db.open) return 0;
+
+  const pending = db
+    .prepare(
+      `
+      SELECT
+        f.id, f.file_path, f.face_index, f.family, f.full_name, f.postscript_name,
+        g.category AS google_category
+      FROM fonts f
+      LEFT JOIN google_fonts_cache g
+        ON g.family = COALESCE(f.google_family, f.family)
+      WHERE f.is_corrupt = 0 AND f.category IS NULL
+    `
+    )
+    .all() as Array<{
+    id: number;
+    file_path: string;
+    face_index: number;
+    family: string;
+    full_name: string | null;
+    postscript_name: string | null;
+    google_category: string | null;
+  }>;
+
+  if (pending.length === 0) return 0;
+
+  const updateStmt = db.prepare(`UPDATE fonts SET category = ? WHERE id = ?`);
+  const flushUpdates = db.transaction((items: Array<{ id: number; category: string }>) => {
+    for (const item of items) {
+      updateStmt.run(item.category, item.id);
+    }
+  });
+
+  let updatedWithCategory = 0;
+  let chunk: Array<{ id: number; category: string }> = [];
+
+  for (let i = 0; i < pending.length; i++) {
+    if (!db.open) break;
+    const row = pending[i];
+    const sfnt = await readSfntClassificationFromFile(row.file_path, row.face_index);
+    const cat = classifyFontCategory({
+      panose: sfnt.panose,
+      sFamilyClass: sfnt.sFamilyClass,
+      isFixedPitch: sfnt.isFixedPitch,
+      family: row.family,
+      fullName: row.full_name,
+      postscriptName: row.postscript_name,
+      googleCategory: row.google_category,
+    });
+    if (cat) updatedWithCategory++;
+    // Store '' for unclassified fonts so future launches don't re-scan their SFNT headers repeatedly.
+    chunk.push({ id: row.id, category: cat ?? '' });
+
+    if (chunk.length >= 40) {
+      if (db.open) {
+        flushUpdates(chunk);
+      }
+      chunk = [];
+      await new Promise<void>((resolve) => setTimeout(resolve, 2));
+    }
+  }
+
+  if (chunk.length > 0 && db.open) {
+    flushUpdates(chunk);
+  }
+
+  return updatedWithCategory;
 }
 
 function inferWeightFromStyle(style: string): number {
@@ -185,6 +460,17 @@ function detectLanguages(face: FontkitFace): string[] {
         hasDevanagari = true;
       } else if (!hasCjk && cp >= 0x4e00 && cp <= 0x9fff) {
         hasCjk = true;
+      }
+      if (
+        hasLatin &&
+        hasGreek &&
+        hasCyrillic &&
+        hasHebrew &&
+        hasArabic &&
+        hasDevanagari &&
+        hasCjk
+      ) {
+        break;
       }
     }
 
@@ -264,6 +550,15 @@ function extractSingleFace(
     : [];
 
   const langsList = detectLanguages(face);
+  const category =
+    classifyFontCategory({
+      panose: os2?.panose,
+      sFamilyClass: os2?.sFamilyClass,
+      isFixedPitch: face.post?.isFixedPitch,
+      family: rawFamily,
+      fullName,
+      postscriptName: postScriptName,
+    }) ?? '';
 
   return {
     source_folder_id: sourceFolderId,
@@ -290,6 +585,7 @@ function extractSingleFace(
     version_str: pickNameRecord(records, 'version'),
     features: featuresList.length > 0 ? JSON.stringify(featuresList) : null,
     languages: langsList.length > 0 ? JSON.stringify(langsList) : null,
+    category,
     is_corrupt: 0,
     error_message: null,
   };
@@ -299,14 +595,18 @@ export async function extractFontFacesMetadata(
   filePath: string,
   sourceFolderId: number
 ): Promise<ExtractedFontRecord[]> {
-  const stat = fs.statSync(filePath);
+  const [stat, data] = await Promise.all([
+    fs.promises.stat(filePath),
+    fs.promises.readFile(filePath),
+  ]);
   const fileName = path.basename(filePath);
-  const contentHash = readFileHash(filePath);
+  const contentHash = crypto.createHash('sha256').update(data).digest('hex');
 
   let opened: FontkitFace & FontkitCollection;
   try {
     const fontkit = await getFontkit();
-    opened = fontkit.openSync(filePath);
+    opened =
+      typeof fontkit.create === 'function' ? fontkit.create(data) : fontkit.openSync(filePath);
   } catch (err) {
     return [
       {
@@ -334,6 +634,7 @@ export async function extractFontFacesMetadata(
         version_str: null,
         features: null,
         languages: null,
+        category: null,
         is_corrupt: 1,
         error_message: err instanceof Error ? err.message : String(err),
       },
@@ -370,6 +671,7 @@ export async function extractFontFacesMetadata(
         version_str: null,
         features: null,
         languages: null,
+        category: null,
         is_corrupt: 1,
         error_message: err instanceof Error ? err.message : String(err),
       };
@@ -400,6 +702,9 @@ function classifyCodePoint(cp: number): string {
   return 'Other';
 }
 
+const MAX_GLYPH_CACHE = 16;
+const glyphCodePointCache = new Map<string, number[]>();
+
 export async function getFontGlyphs(
   filePath: string,
   faceIndex = 0,
@@ -407,20 +712,37 @@ export async function getFontGlyphs(
   limit = 256,
   search = ''
 ): Promise<GlyphPage> {
-  const fontkit = await getFontkit();
-  const opened = fontkit.openSync(filePath);
-  const face =
-    Array.isArray(opened.fonts) && opened.fonts.length > 0
-      ? opened.fonts[faceIndex] || opened.fonts[0]
-      : opened;
+  const cacheKey = `${filePath}:${faceIndex}`;
+  let baseCodePoints = glyphCodePointCache.get(cacheKey);
 
-  const rawSet = Array.isArray(face.characterSet) ? face.characterSet : [];
-  let codePoints = rawSet.filter((cp) => cp >= 0x0020 && cp <= 0x10ffff).sort((a, b) => a - b);
+  if (!baseCodePoints) {
+    const fontkit = await getFontkit();
+    const opened = fontkit.openSync(filePath);
+    const face =
+      Array.isArray(opened.fonts) && opened.fonts.length > 0
+        ? opened.fonts[faceIndex] || opened.fonts[0]
+        : opened;
+
+    const rawSet = Array.isArray(face.characterSet) ? face.characterSet : [];
+    baseCodePoints = rawSet.filter((cp) => cp >= 0x0020 && cp <= 0x10ffff).sort((a, b) => a - b);
+
+    if (glyphCodePointCache.size >= MAX_GLYPH_CACHE) {
+      const oldest = glyphCodePointCache.keys().next().value;
+      if (oldest) glyphCodePointCache.delete(oldest);
+    }
+    glyphCodePointCache.set(cacheKey, baseCodePoints);
+  } else {
+    // Refresh LRU order
+    glyphCodePointCache.delete(cacheKey);
+    glyphCodePointCache.set(cacheKey, baseCodePoints);
+  }
+
+  let codePoints = baseCodePoints;
 
   if (search && search.trim() !== '') {
     const q = search.trim().toLowerCase();
     const cleanHex = q.startsWith('u+') ? q.slice(2) : q;
-    codePoints = codePoints.filter((cp) => {
+    codePoints = baseCodePoints.filter((cp) => {
       const hex = cp.toString(16).toLowerCase().padStart(4, '0');
       const ch = String.fromCodePoint(cp).toLowerCase();
       return hex.includes(cleanHex) || ch === q || classifyCodePoint(cp).toLowerCase().includes(q);

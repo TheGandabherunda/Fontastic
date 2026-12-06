@@ -4,7 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { activateWin32Font, deactivateWin32Font } from '../electron/activation';
+import type { ActivationProgressEvent } from '../shared/types';
+import {
+  activateWin32Font,
+  cancelActiveBatchActivation,
+  deactivateAllFontsAsync,
+  deactivateWin32Font,
+  isBatchActivationRunning,
+  setBatchActivationAsync,
+} from '../electron/activation';
 import {
   buildFontQuery,
   closeDb,
@@ -13,7 +21,12 @@ import {
   runMigrations,
   updateSettings,
 } from '../electron/db';
-import { extractFontMetadata, getFontGlyphs, readFileHash } from '../electron/fonts';
+import {
+  classifyFontCategory,
+  extractFontMetadata,
+  getFontGlyphs,
+  readFileHash,
+} from '../electron/fonts';
 import { parseGoogleMetadataPayload } from '../electron/googleFonts';
 import { getWindowsSystemFontsFolder, isFontFile, scanFolder } from '../electron/scanner';
 import { processFolderScan } from '../electron/worker';
@@ -102,7 +115,7 @@ describe('Font Indexing Engine & Metadata', () => {
 describe('SQLite Migrations, Queries & Incremental Scanning', () => {
   it('runs migrations cleanly and tracks schema version', () => {
     const version = runMigrations(dbPath);
-    expect(version).toBe(3);
+    expect(version).toBe(5);
 
     const db = getDb(dbPath);
     const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all() as Array<{
@@ -119,6 +132,40 @@ describe('SQLite Migrations, Queries & Incremental Scanning', () => {
     expect(tableNames.has('activation_state')).toBe(true);
     expect(tableNames.has('settings')).toBe(true);
     expect(tableNames.has('google_fonts_cache')).toBe(true);
+  });
+
+  it('classifies font categories from OpenType PANOSE, sFamilyClass, fixed pitch, and names', () => {
+    expect(
+      classifyFontCategory({
+        panose: [2, 2, 5, 3, 0, 0, 0, 0, 0, 0],
+        family: 'Example',
+      })
+    ).toBe('Serif');
+    expect(
+      classifyFontCategory({
+        panose: [2, 11, 5, 3, 0, 0, 0, 0, 0, 0],
+        family: 'Example',
+      })
+    ).toBe('Sans Serif');
+    expect(
+      classifyFontCategory({
+        isFixedPitch: 1,
+        family: 'Example',
+      })
+    ).toBe('Monospace');
+    expect(
+      classifyFontCategory({
+        sFamilyClass: 10 << 8,
+        family: 'Example',
+      })
+    ).toBe('Handwriting');
+    expect(classifyFontCategory({ family: 'JetBrainsMono' })).toBe('Monospace');
+    expect(classifyFontCategory({ family: 'OpenSans' })).toBe('Sans Serif');
+    expect(classifyFontCategory({ family: 'Playfair Display' })).toBe('Serif');
+
+    const { sql, params } = buildFontQuery({ category: 'Monospace' });
+    expect(sql).toContain('f.category = ?');
+    expect(params).toContain('Monospace');
   });
 
   it('scans incrementally, builds valid SQL join queries, and cascades folder deletion', async () => {
@@ -273,5 +320,57 @@ describe('Google Fonts & Win32 Activation', () => {
         : [];
       expect(cacheFiles.length).toBe(0);
     }
+  });
+
+  it('runs batch activation asynchronously with progress and immediate cancellation', async () => {
+    const db = getDb(dbPath);
+    const folderId = Number(
+      db
+        .prepare(`INSERT INTO source_folders (path, is_system, read_only) VALUES (?, 0, 0)`)
+        .run(path.join(tempDir, 'batch-cancel-test')).lastInsertRowid
+    );
+    const insert = db.prepare(`
+      INSERT INTO fonts (
+        source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
+        family, subfamily, weight, width, italic, is_variable, is_corrupt
+      ) VALUES (?, ?, ?, 0, 1000, '1000', ?, 'CancelFam', 'Regular', 400, 5, 0, 0, 0)
+    `);
+
+    const ids: number[] = [];
+    db.transaction(() => {
+      for (let i = 0; i < 400; i++) {
+        const missingPath = path.join(tempDir, 'batch-cancel-test', `Cancel_${i}.ttf`);
+        const info = insert.run(folderId, missingPath, `Cancel_${i}.ttf`, `cancel_hash_${i}`);
+        ids.push(Number(info.lastInsertRowid));
+      }
+    })();
+
+    const events: ActivationProgressEvent[] = [];
+    let triggeredCancel = false;
+    const batchRes = await setBatchActivationAsync(ids, true, {
+      label: 'Batch Test',
+      onProgress: (ev) => {
+        events.push(ev);
+        if (!triggeredCancel && ev.processed >= 8 && !ev.done) {
+          triggeredCancel = true;
+          expect(cancelActiveBatchActivation()).toBe(true);
+        }
+      },
+    });
+
+    expect(isBatchActivationRunning()).toBe(false);
+    expect(batchRes.cancelled).toBe(true);
+    expect(batchRes.total).toBe(400);
+    expect(batchRes.processed).toBeLessThan(400);
+    expect(events.some((e) => !e.done)).toBe(true);
+    expect(events[events.length - 1]?.done).toBe(true);
+    expect(events[events.length - 1]?.cancelled).toBe(true);
+
+    // Verify deactivateAllFontsAsync completes cleanly when no active rows exist
+    const deactRes = await deactivateAllFontsAsync({ label: 'Active test' });
+    expect(deactRes.cancelled).toBe(false);
+    expect(deactRes.deactivated).toBe(0);
+
+    db.prepare(`DELETE FROM source_folders WHERE id = ?`).run(folderId);
   });
 });

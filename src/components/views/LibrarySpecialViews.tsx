@@ -7,7 +7,7 @@ export function CorruptFontsView() {
   return (
     <div className="flex-1 overflow-y-auto p-6">
       <div className="mb-4 flex items-center gap-2">
-        <ShieldAlert className="h-5 w-5 text-destructive" />
+        <ShieldAlert className="h-5 w-5 text-primary" />
         <div>
           <h2 className="text-base font-semibold">
             Corrupt or Unsupported Fonts ({corruptFonts.length})
@@ -20,7 +20,7 @@ export function CorruptFontsView() {
       </div>
 
       {corruptFonts.length === 0 ? (
-        <div className="rounded-xl border bg-card p-6 text-xs text-muted-foreground">
+        <div className="rounded-2xl bg-emerald-500/12 p-6 text-xs text-emerald-700 dark:text-emerald-400">
           No corrupt font files detected.
         </div>
       ) : (
@@ -28,7 +28,7 @@ export function CorruptFontsView() {
           {corruptFonts.map((f) => (
             <div
               key={f.id}
-              className="flex items-center justify-between gap-4 rounded-xl border bg-card p-3.5 text-xs"
+              className="flex items-center justify-between gap-4 rounded-2xl bg-card p-3.5 text-xs"
             >
               <div className="min-w-0">
                 <div className="font-semibold truncate">{f.file_name}</div>
@@ -41,7 +41,7 @@ export function CorruptFontsView() {
               </div>
               <button
                 onClick={() => void deleteFont(f.id)}
-                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:border-destructive hover:text-destructive shrink-0"
+                className="inline-flex items-center gap-1 rounded-xl bg-muted px-2.5 py-1.5 text-xs hover:bg-accent hover:text-foreground shrink-0"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Dismiss
@@ -72,13 +72,13 @@ export function DuplicatesView() {
       </div>
 
       {duplicateGroups.length === 0 ? (
-        <div className="rounded-xl border bg-card p-6 text-xs text-muted-foreground">
+        <div className="rounded-2xl bg-emerald-500/12 p-6 text-xs text-emerald-700 dark:text-emerald-400">
           No duplicate font files found in your library.
         </div>
       ) : (
         <div className="space-y-4">
           {duplicateGroups.map((group) => (
-            <div key={group.content_hash} className="rounded-xl border bg-card p-4 space-y-2">
+            <div key={group.content_hash} className="rounded-2xl bg-card p-4 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold">
                   {group.fonts[0]?.family} ({group.count} copies)

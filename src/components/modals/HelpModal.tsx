@@ -7,7 +7,7 @@ const SHORTCUTS = [
   ['Ctrl + O', 'Add font folder'],
   ['Ctrl + G', 'Open Google Fonts browser'],
   ['Ctrl + ,', 'Open settings & diagnostics'],
-  ['Arrow Keys', 'Navigate fonts in grid or list'],
+  ['Arrow Keys', 'Navigate fonts in list'],
   ['Escape', 'Clear current focus / close modal'],
 ];
 
@@ -19,7 +19,7 @@ export function HelpModal() {
     <Dialog.Root open={open} onOpenChange={(next) => !next && setActiveModal(null)}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-card p-6 text-card-foreground shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card p-6 text-card-foreground shadow-2xl">
           <div className="flex items-center justify-between border-b pb-3">
             <div className="flex items-center gap-2">
               <HelpCircle className="h-4 w-4 text-primary" />
@@ -41,7 +41,7 @@ export function HelpModal() {
                 <Keyboard className="h-3.5 w-3.5 text-primary" />
                 <span>Keyboard Shortcuts</span>
               </div>
-              <div className="space-y-1.5 rounded-lg border p-3 bg-muted/30">
+              <div className="space-y-1.5 rounded-xl p-3 bg-muted">
                 {SHORTCUTS.map(([keys, desc]) => (
                   <div key={keys} className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">{desc}</span>
@@ -59,8 +59,8 @@ export function HelpModal() {
                 from Windows Explorer directly onto Fontastic to index its fonts.
               </p>
               <p>
-                <strong className="text-foreground">Collections:</strong> Drag any font card or row
-                onto a collection in the left sidebar to organize it.
+                <strong className="text-foreground">Collections:</strong> Drag any font row onto a
+                collection in the left sidebar to organize it.
               </p>
               <p>
                 <strong className="text-foreground">Font Activation:</strong> Activated fonts are
@@ -72,7 +72,7 @@ export function HelpModal() {
             <div className="flex justify-end border-t pt-3">
               <button
                 onClick={() => setActiveModal('onboarding')}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium hover:bg-accent"
               >
                 <Sparkles className="h-3.5 w-3.5 text-primary" />
                 Show Welcome Guide

@@ -1,10 +1,21 @@
-import { X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { CustomDropdown } from '@/components/ui/custom-dropdown';
+import { cn } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
 export function FilterPanel() {
-  const { filters, facets, setFilters, resetFilters } = useFontStore();
+  const { filters, facets, setFilters, resetFilters } = useFontStore(
+    useShallow((s) => ({
+      filters: s.filters,
+      facets: s.facets,
+      setFilters: s.setFilters,
+      resetFilters: s.resetFilters,
+    }))
+  );
 
   const hasFilters =
+    Boolean(filters.search) ||
+    Boolean(filters.category) ||
     Boolean(filters.style) ||
     filters.weight !== null ||
     filters.width !== null ||
@@ -13,121 +24,138 @@ export function FilterPanel() {
     Boolean(filters.language) ||
     Boolean(filters.foundry);
 
+  const categoryOptions = [
+    { value: '', label: 'All Categories' },
+    ...(facets.categories ?? []).map((c) => ({ value: c, label: c })),
+  ];
+
+  const styleOptions = [
+    { value: '', label: 'All Styles' },
+    ...(facets.styles ?? []).map((s) => ({ value: s, label: s })),
+  ];
+
+  const weightOptions = [
+    { value: '', label: 'All Weights' },
+    ...(facets.weights ?? []).map((w) => ({ value: String(w), label: `Weight ${w}` })),
+  ];
+
+  const widthOptions = [
+    { value: '', label: 'All Widths' },
+    ...(facets.widths ?? []).map((w) => ({ value: String(w), label: `Width ${w}` })),
+  ];
+
+  const postureOptions = [
+    { value: '', label: 'Upright & Italic' },
+    { value: 'false', label: 'Upright Only' },
+    { value: 'true', label: 'Italic Only' },
+  ];
+
+  const variableOptions = [
+    { value: '', label: 'Static & Variable' },
+    { value: 'true', label: 'Variable Only' },
+    { value: 'false', label: 'Static Only' },
+  ];
+
+  const languageOptions = [
+    { value: '', label: 'All Scripts' },
+    ...(facets.languages ?? []).map((lang) => ({ value: lang, label: lang })),
+  ];
+
+  const foundryOptions = [
+    { value: '', label: 'All Foundries' },
+    ...(facets.foundries ?? []).map((f) => ({ value: f, label: f })),
+  ];
+
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-4 py-2.5 text-xs">
-      <select
-        value={filters.style}
-        onChange={(e) => void setFilters({ style: e.target.value })}
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus:border-primary"
-        aria-label="Filter by style"
-      >
-        <option value="">All Styles</option>
-        {facets.styles.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
+    <div className="flex flex-wrap items-center gap-2 border-b border-border bg-sidebar/70 px-4 py-2.5 text-xs">
+      <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8 min-w-0">
+        <CustomDropdown
+          value={filters.category}
+          onChange={(val) => void setFilters({ category: val })}
+          options={categoryOptions}
+          searchPlaceholder="Search categories..."
+          ariaLabel="Filter by category"
+        />
 
-      <select
-        value={filters.weight === null ? '' : String(filters.weight)}
-        onChange={(e) =>
-          void setFilters({ weight: e.target.value ? parseInt(e.target.value, 10) : null })
-        }
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus:border-primary"
-        aria-label="Filter by weight"
-      >
-        <option value="">All Weights</option>
-        {facets.weights.map((w) => (
-          <option key={w} value={String(w)}>
-            Weight {w}
-          </option>
-        ))}
-      </select>
+        <CustomDropdown
+          value={filters.style}
+          onChange={(val) => void setFilters({ style: val })}
+          options={styleOptions}
+          searchPlaceholder="Search styles..."
+          ariaLabel="Filter by style"
+        />
 
-      <select
-        value={filters.width === null ? '' : String(filters.width)}
-        onChange={(e) =>
-          void setFilters({ width: e.target.value ? parseInt(e.target.value, 10) : null })
-        }
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus:border-primary"
-        aria-label="Filter by width"
-      >
-        <option value="">All Widths</option>
-        {facets.widths.map((w) => (
-          <option key={w} value={String(w)}>
-            Width {w}
-          </option>
-        ))}
-      </select>
+        <CustomDropdown
+          value={filters.weight === null ? '' : String(filters.weight)}
+          onChange={(val) => void setFilters({ weight: val ? parseInt(val, 10) : null })}
+          options={weightOptions}
+          searchPlaceholder="Search weights..."
+          ariaLabel="Filter by weight"
+        />
 
-      <select
-        value={filters.italic === null ? '' : filters.italic ? 'true' : 'false'}
-        onChange={(e) =>
-          void setFilters({
-            italic: e.target.value === 'true' ? true : e.target.value === 'false' ? false : null,
-          })
-        }
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus:border-primary"
-        aria-label="Filter by posture"
-      >
-        <option value="">Upright & Italic</option>
-        <option value="false">Upright Only</option>
-        <option value="true">Italic Only</option>
-      </select>
+        <CustomDropdown
+          value={filters.width === null ? '' : String(filters.width)}
+          onChange={(val) => void setFilters({ width: val ? parseInt(val, 10) : null })}
+          options={widthOptions}
+          searchPlaceholder="Search widths..."
+          ariaLabel="Filter by width"
+        />
 
-      <select
-        value={filters.variable === null ? '' : filters.variable ? 'true' : 'false'}
-        onChange={(e) =>
-          void setFilters({
-            variable: e.target.value === 'true' ? true : e.target.value === 'false' ? false : null,
-          })
-        }
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus:border-primary"
-        aria-label="Filter by variable fonts"
-      >
-        <option value="">Static & Variable</option>
-        <option value="true">Variable Only</option>
-        <option value="false">Static Only</option>
-      </select>
+        <CustomDropdown
+          value={filters.italic === null ? '' : filters.italic ? 'true' : 'false'}
+          onChange={(val) =>
+            void setFilters({
+              italic: val === 'true' ? true : val === 'false' ? false : null,
+            })
+          }
+          options={postureOptions}
+          searchPlaceholder="Search posture..."
+          ariaLabel="Filter by posture"
+        />
 
-      <select
-        value={filters.language}
-        onChange={(e) => void setFilters({ language: e.target.value })}
-        className="h-7 rounded-md border border-input bg-background px-2 outline-none focus:border-primary"
-        aria-label="Filter by script or language"
-      >
-        <option value="">All Scripts</option>
-        {facets.languages.map((lang) => (
-          <option key={lang} value={lang}>
-            {lang}
-          </option>
-        ))}
-      </select>
+        <CustomDropdown
+          value={filters.variable === null ? '' : filters.variable ? 'true' : 'false'}
+          onChange={(val) =>
+            void setFilters({
+              variable: val === 'true' ? true : val === 'false' ? false : null,
+            })
+          }
+          options={variableOptions}
+          searchPlaceholder="Search type..."
+          ariaLabel="Filter by variable fonts"
+        />
 
-      <select
-        value={filters.foundry}
-        onChange={(e) => void setFilters({ foundry: e.target.value })}
-        className="h-7 max-w-[180px] rounded-md border border-input bg-background px-2 outline-none focus:border-primary"
-        aria-label="Filter by foundry"
-      >
-        <option value="">All Foundries</option>
-        {facets.foundries.map((f) => (
-          <option key={f} value={f}>
-            {f}
-          </option>
-        ))}
-      </select>
+        <CustomDropdown
+          value={filters.language}
+          onChange={(val) => void setFilters({ language: val })}
+          options={languageOptions}
+          searchPlaceholder="Search scripts..."
+          ariaLabel="Filter by script or language"
+        />
 
-      {hasFilters && (
-        <button
-          onClick={() => void resetFilters()}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-destructive hover:bg-destructive/10"
-        >
-          <X className="h-3 w-3" />
-          Clear
-        </button>
-      )}
+        <CustomDropdown
+          value={filters.foundry}
+          onChange={(val) => void setFilters({ foundry: val })}
+          options={foundryOptions}
+          searchPlaceholder="Search foundries..."
+          ariaLabel="Filter by foundry"
+        />
+      </div>
+
+      <button
+        type="button"
+        disabled={!hasFilters}
+        onClick={() => void resetFilters()}
+        className={cn(
+          'inline-flex h-8 items-center rounded-xl px-3 text-xs font-medium transition-colors shrink-0',
+          hasFilters
+            ? 'bg-foreground text-background hover:opacity-90'
+            : 'bg-muted/50 text-muted-foreground/45 cursor-not-allowed'
+        )}
+        aria-label="Clear filters"
+      >
+        Clear
+      </button>
     </div>
   );
 }

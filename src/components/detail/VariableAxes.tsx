@@ -29,7 +29,7 @@ export function VariableAxes({ font }: { font: FontItem }) {
         <p className="text-xs text-muted-foreground">Adjust variable axes in the live preview.</p>
         <button
           onClick={() => resetVariableAxes(font)}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] hover:bg-accent"
+          className="inline-flex items-center gap-1 rounded-lg bg-muted px-2.5 py-1 text-[11px] hover:bg-accent"
         >
           <RotateCcw className="h-3 w-3" />
           Reset
@@ -41,7 +41,7 @@ export function VariableAxes({ font }: { font: FontItem }) {
           const val = variableAxes[axis.tag] ?? axis.default;
           const step = Math.max(0.1, (axis.max - axis.min) / 100);
           return (
-            <div key={axis.tag} className="space-y-1.5 rounded-lg border p-3 bg-muted/20">
+            <div key={axis.tag} className="space-y-1.5 rounded-xl bg-card p-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium">
                   {axis.name} <span className="font-mono text-muted-foreground">({axis.tag})</span>
