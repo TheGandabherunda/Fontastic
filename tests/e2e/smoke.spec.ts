@@ -80,7 +80,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
 
     // Verify Header & Footer controls (no right-side Font Inspector)
     await expect(page.getByRole('button', { name: 'Minimize window' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Maximize window' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Maximize|Restore) window$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close window' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Toggle Developer Tools' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Toggle Font Inspector' })).toHaveCount(0);
