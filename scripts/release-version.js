@@ -96,7 +96,7 @@ function resolveReleaseVersion({
  */
 function updateChangelogContent(existingContent, version, dateStr, commitBullets = []) {
   const normalized = existingContent.replace(/\r\n/g, '\n');
-  const unreleasedRe = /^## \[Unreleased\][^\n]*\n([\s\S]*?)(?=\n## \[|$)/m;
+  const unreleasedRe = /^## \[Unreleased\][^\n]*\n([\s\S]*?)(?=\n## \[|$(?![\s\S]))/m;
   const match = normalized.match(unreleasedRe);
 
   let unreleasedBody = '';
@@ -123,7 +123,7 @@ function updateChangelogContent(existingContent, version, dateStr, commitBullets
 
   const versionEscaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const existingSectionRe = new RegExp(
-    `^## \\[${versionEscaped}\\][^\\n]*\\n([\\s\\S]*?)(?=\\n## \\[|$)`,
+    `^## \\[${versionEscaped}\\][^\\n]*\\n([\\s\\S]*?)(?=\\n## \\[|$(?![\\s\\S]))`,
     'm'
   );
 
