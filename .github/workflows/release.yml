@@ -215,13 +215,15 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: release-assets-*
-          path: dist-assets
+          path: ${{ runner.temp }}/dist-assets
           merge-multiple: true
 
       - name: Generate SHA-256 checksums
         shell: bash
+        env:
+          DIST_DIR: ${{ runner.temp }}/dist-assets
         run: |
-          cd dist-assets
+          cd "$DIST_DIR"
           sha256sum * > SHA256SUMS.txt
           ls -la
           cat SHA256SUMS.txt
@@ -245,7 +247,7 @@ jobs:
           git add package.json package-lock.json CHANGELOG.md
           if ! git diff --cached --quiet; then
             git commit -m "chore(release): $RELEASE_TAG [skip ci]"
-            git pull --rebase origin "$TARGET_BRANCH"
+            git pull --rebase --autostash origin "$TARGET_BRANCH"
             git push origin "HEAD:$TARGET_BRANCH"
           fi
 
@@ -262,6 +264,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          DIST_DIR: ${{ runner.temp }}/dist-assets
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           IS_DRAFT: ${{ needs.prepare.outputs.draft }}
           IS_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
@@ -277,9 +280,9 @@ jobs:
 
           RESOLVED_TARGET="${TAG_TARGET:-$FALLBACK_SHA}"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" dist-assets/* --clobber
+            gh release upload "$RELEASE_TAG" "$DIST_DIR"/* --clobber
           else
-            gh release create "$RELEASE_TAG" dist-assets/* \
+            gh release create "$RELEASE_TAG" "$DIST_DIR"/* \
               --target "$RESOLVED_TARGET" \
               --title "Fontastic $RELEASE_TAG" \
               --generate-notes \

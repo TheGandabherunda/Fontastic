@@ -407,8 +407,9 @@ describe('Google Fonts & Win32 Activation', () => {
 
 describe('Release Version Control Helper', () => {
   const require = createRequire(import.meta.url);
-  const { resolveReleaseVersion, updateChangelogContent } =
+  const { applyReleaseFiles, resolveReleaseVersion, updateChangelogContent } =
     require('../scripts/release-version.js') as {
+      applyReleaseFiles: (rootDir: string, version: string) => void;
       resolveReleaseVersion: (opts: {
         currentVersion: string;
         existingTags?: string[];
@@ -487,5 +488,46 @@ describe('Release Version Control Helper', () => {
     expect(second).toContain('## [0.1.1] - 2026-12-07');
     expect(second).toContain('- Fix toast contrast');
     expect(second).toContain('## [0.1.0] - 2026-12-06');
+  });
+
+  it('applies version bump cleanly to package.json, package-lock.json, and CHANGELOG.md', () => {
+    const mockRoot = fs.mkdtempSync(path.join(tempDir, 'release-apply-'));
+    fs.writeFileSync(
+      path.join(mockRoot, 'package.json'),
+      JSON.stringify({ name: 'fontastic', version: '0.1.0' }, null, 2) + '\n'
+    );
+    fs.writeFileSync(
+      path.join(mockRoot, 'package-lock.json'),
+      JSON.stringify(
+        {
+          name: 'fontastic',
+          version: '0.1.0',
+          packages: { '': { name: 'fontastic', version: '0.1.0' } },
+        },
+        null,
+        2
+      ) + '\n'
+    );
+    fs.writeFileSync(
+      path.join(mockRoot, 'CHANGELOG.md'),
+      '# Changelog\n\n## [Unreleased]\n\n- Improved toast legibility\n'
+    );
+
+    applyReleaseFiles(mockRoot, '0.1.1');
+
+    const pkg = JSON.parse(fs.readFileSync(path.join(mockRoot, 'package.json'), 'utf8')) as {
+      version: string;
+    };
+    const lock = JSON.parse(fs.readFileSync(path.join(mockRoot, 'package-lock.json'), 'utf8')) as {
+      version: string;
+      packages: Record<string, { version: string }>;
+    };
+    const changelog = fs.readFileSync(path.join(mockRoot, 'CHANGELOG.md'), 'utf8');
+
+    expect(pkg.version).toBe('0.1.1');
+    expect(lock.version).toBe('0.1.1');
+    expect(lock.packages[''].version).toBe('0.1.1');
+    expect(changelog).toContain('## [0.1.1]');
+    expect(changelog).toContain('- Improved toast legibility');
   });
 });
