@@ -136,7 +136,7 @@ export function FontDetail() {
                 <Power className="h-3.5 w-3.5" />
                 <span>
                   {isWindowsInstalled
-                    ? 'Installed in Windows'
+                    ? 'Installed on System'
                     : isActivated
                       ? 'Deactivate Style'
                       : 'Activate Style'}

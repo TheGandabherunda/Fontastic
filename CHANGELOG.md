@@ -7,13 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Initial project scaffold (Phase 0)
-- Electron + React + TypeScript app structure
-- Vitest + Playwright test setup
-- GitHub Actions CI workflow on windows-latest
-
-## [0.1.0] - 2026-12-01
+## [0.1.0] - 2026-12-06
 
 ### Added
-- Initial release scaffold
+- Cross-platform desktop support for Windows, macOS (`arm64` + `x64`), and Linux (`AppImage`, `.deb`, `.tar.gz`)
+- Unified frameless title bar, bottom workspace footer, breadcrumb navigation, inline Settings, Preview, and Compare views
+- Streaming batch font activation and deactivation with live cancellation
+- GitHub Actions CI and automated multi-OS release workflow with SemVer version control

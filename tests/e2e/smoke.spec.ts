@@ -41,6 +41,7 @@ async function launchIsolatedApp(extraEnv: Record<string, string> = {}) {
   env.FONTASTIC_USER_DATA_DIR = userDataDir;
   env.FONTASTIC_DB_PATH = path.join(tempDir, 'e2e.sqlite');
   env.FONTASTIC_LOG_DIR = path.join(tempDir, 'logs');
+  env.FONTASTIC_ACTIVATION_CACHE_DIR = path.join(tempDir, 'activated-fonts');
   env.FONTASTIC_DISABLE_SINGLE_INSTANCE = '1';
   Object.assign(env, extraEnv);
 

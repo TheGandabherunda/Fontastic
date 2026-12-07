@@ -3,6 +3,7 @@ import { Code2, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { FontasticLogo } from '@/components/ui/Logo';
 import { api } from '@/lib/api';
+import { isMacPlatform } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
 interface TitleBarProps {
@@ -143,7 +144,7 @@ export function TitleBar({ searchInputRef }: TitleBarProps) {
             </button>
           ) : (
             <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
-              Ctrl+F
+              {isMacPlatform() ? 'Cmd+F' : 'Ctrl+F'}
             </kbd>
           )}
         </div>

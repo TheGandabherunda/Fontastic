@@ -1,12 +1,15 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { HelpCircle, Keyboard, Sparkles, X } from 'lucide-react';
+import { isMacPlatform } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
+const MOD_KEY = isMacPlatform() ? 'Cmd' : 'Ctrl';
+
 const SHORTCUTS = [
-  ['Ctrl + F or /', 'Focus search bar'],
-  ['Ctrl + O', 'Add font folder'],
-  ['Ctrl + G', 'Open Google Fonts browser'],
-  ['Ctrl + ,', 'Open settings & diagnostics'],
+  [`${MOD_KEY} + F or /`, 'Focus search bar'],
+  [`${MOD_KEY} + O`, 'Add font folder'],
+  [`${MOD_KEY} + G`, 'Open Google Fonts browser'],
+  [`${MOD_KEY} + ,`, 'Open settings & diagnostics'],
   ['Arrow Keys', 'Navigate fonts in list'],
   ['Escape', 'Clear current focus / close modal'],
 ];
@@ -56,7 +59,7 @@ export function HelpModal() {
             <div className="space-y-1.5 text-muted-foreground">
               <p>
                 <strong className="text-foreground">Drag & Drop Folders:</strong> Drop any folder
-                from Windows Explorer directly onto Fontastic to index its fonts.
+                from your file manager directly onto Fontastic to index its fonts.
               </p>
               <p>
                 <strong className="text-foreground">Collections:</strong> Drag any font row onto a
@@ -64,7 +67,7 @@ export function HelpModal() {
               </p>
               <p>
                 <strong className="text-foreground">Font Activation:</strong> Activated fonts are
-                loaded into your Windows session immediately without copying into system folders or
+                loaded into your system session immediately without copying into system folders or
                 needing admin rights.
               </p>
             </div>

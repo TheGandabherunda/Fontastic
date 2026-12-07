@@ -1,7 +1,7 @@
 import logNode from 'electron-log/node';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { getDefaultLogsDir } from './paths';
 
 const recentErrors: string[] = [];
 const MAX_RECENT_ERRORS = 50;
@@ -19,11 +19,7 @@ export function getLogsDir(): string {
   if (process.env.FONTASTIC_LOG_DIR) {
     return process.env.FONTASTIC_LOG_DIR;
   }
-  return path.join(
-    process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
-    'Fontastic',
-    'logs'
-  );
+  return getDefaultLogsDir();
 }
 
 export function initLogger() {

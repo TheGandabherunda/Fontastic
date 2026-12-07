@@ -4,7 +4,7 @@ const esbuild = require('esbuild');
 const { createServer } = require('vite');
 
 const root = path.resolve(__dirname, '..');
-const electronExe = path.resolve(root, 'node_modules/electron/dist/electron.exe');
+const electronExe = require('electron');
 
 async function start() {
   // Compile main, worker, and preload first

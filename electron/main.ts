@@ -12,6 +12,7 @@ import { backfillFontCategoriesAsync } from './fonts';
 import { getGoogleFontsCacheDir } from './googleFonts';
 import { registerIpcHandlers } from './ipc';
 import { initLogger, logError, logInfo, logWarn } from './logger';
+import { normalizeFsPath } from './paths';
 import { hasDebugCliFlag, isProductionBuild } from './runtime';
 import { checkForUpdates, initAutoUpdater } from './updater';
 import { startAllSavedWatchers, stopAllWatchers } from './watch';
@@ -80,11 +81,11 @@ function resolveAllowedFontPath(requestUrl: string): string | null {
     const folders = db.prepare(`SELECT path FROM source_folders`).all() as Array<{ path: string }>;
 
     const allowedRoots = [
-      ...folders.map((f) => path.resolve(f.path).toLowerCase()),
-      path.resolve(getGoogleFontsCacheDir()).toLowerCase(),
+      ...folders.map((f) => normalizeFsPath(f.path)),
+      normalizeFsPath(getGoogleFontsCacheDir()),
     ];
 
-    const normalizedTarget = resolved.toLowerCase();
+    const normalizedTarget = normalizeFsPath(resolved);
     const isAllowed = allowedRoots.some(
       (root) =>
         normalizedTarget === root ||

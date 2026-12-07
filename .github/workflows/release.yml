@@ -4,6 +4,34 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version increment strategy (auto keeps package version if unreleased, otherwise bumps patch)'
+        required: true
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+          - custom
+      version:
+        description: 'Explicit version when bump is custom (e.g. 0.2.0)'
+        required: false
+        default: ''
+        type: string
+      draft:
+        description: 'Publish as a draft release (skips committing version bump)'
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: 'Mark as a pre-release'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -12,8 +40,96 @@ env:
   NODE_VERSION: '20'
 
 jobs:
-  release-windows:
-    runs-on: windows-latest
+  prepare:
+    name: Resolve release version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      app_version: ${{ steps.resolve.outputs.app_version }}
+      draft: ${{ steps.resolve.outputs.draft }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      target_branch: ${{ steps.resolve.outputs.target_branch }}
+      sync_repo: ${{ steps.resolve.outputs.sync_repo }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+            APP_VERSION="${TAG#v}"
+            DRAFT="false"
+            if [[ "$APP_VERSION" == *-* ]]; then
+              PRERELEASE="true"
+            else
+              PRERELEASE="false"
+            fi
+            TARGET_BRANCH=""
+            SYNC_REPO="false"
+          else
+            RESOLVED=$(node scripts/release-version.js resolve)
+            TAG=$(node -e "const r=JSON.parse(process.argv[1]);process.stdout.write(r.tag)" "$RESOLVED")
+            APP_VERSION=$(node -e "const r=JSON.parse(process.argv[1]);process.stdout.write(r.version)" "$RESOLVED")
+            DRAFT="$INPUT_DRAFT"
+            PRERELEASE="$INPUT_PRERELEASE"
+            if [ "$PRERELEASE" != "true" ] && [[ "$APP_VERSION" == *-* ]]; then
+              PRERELEASE="true"
+            fi
+            if [ "$REF_TYPE" = "branch" ] && [ "$DRAFT" != "true" ]; then
+              TARGET_BRANCH="$REF_NAME"
+              SYNC_REPO="true"
+            else
+              TARGET_BRANCH=""
+              SYNC_REPO="false"
+            fi
+          fi
+
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid release tag: $TAG (expected vX.Y.Z)" >&2
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "draft=$DRAFT" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "sync_repo=$SYNC_REPO" >> "$GITHUB_OUTPUT"
+          echo "Resolved release $TAG (package version $APP_VERSION, sync_repo=$SYNC_REPO)"
+
+  build:
+    name: Build & Package (${{ matrix.platform }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-latest
+            dist_script: dist:win
+          - platform: macos
+            runner: macos-latest
+            dist_script: dist:mac
+          - platform: linux
+            runner: ubuntu-latest
+            dist_script: dist:linux
+
+    runs-on: ${{ matrix.runner }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,22 +143,145 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Lint and typecheck
+      - name: Rebuild native modules for Electron
+        run: npx electron-builder install-app-deps
+
+      - name: Install Linux Electron system dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          npx playwright install-deps chromium
+
+      - name: Sync version for release build
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+        run: npm version "$APP_VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Run lint, format, and typecheck
         run: |
           npm run lint
+          npm run format:check
           npm run typecheck
 
       - name: Run unit tests
         run: npm test
 
-      - name: Build and run E2E smoke test
-        run: |
-          npm run build
-          npm run test:e2e
+      - name: Build application
+        run: npm run build
 
-      - name: Package Windows NSIS installer
+      - name: Run Electron E2E smoke test (Windows / macOS)
+        if: matrix.platform != 'linux'
+        run: npm run test:e2e
+
+      - name: Run Electron E2E smoke test (Linux headless)
+        if: matrix.platform == 'linux'
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1366x900x24" npm run test:e2e
+
+      - name: Package ${{ matrix.platform }} release artifacts
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
+        run: npm run ${{ matrix.dist_script }} -- --publish never
+
+      - name: Collect release files
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find release -maxdepth 1 -type f ! -name 'builder-*.yml' ! -name 'builder-*.yaml' -exec cp {} release-assets/ \;
+          ls -la release-assets
+
+      - name: Upload ${{ matrix.platform }} release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.platform }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    name: Update Version & Publish Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          path: dist-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          cd dist-assets
+          sha256sum * > SHA256SUMS.txt
+          ls -la
+          cat SHA256SUMS.txt
+
+      - name: Commit released version, changelog, and git tag
+        if: needs.prepare.outputs.sync_repo == 'true'
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          TARGET_BRANCH: ${{ needs.prepare.outputs.target_branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin "$TARGET_BRANCH"
+          git checkout -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
+
+          node scripts/release-version.js apply "$APP_VERSION"
+
+          git add package.json package-lock.json CHANGELOG.md
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): $RELEASE_TAG [skip ci]"
+            git pull --rebase origin "$TARGET_BRANCH"
+            git push origin "HEAD:$TARGET_BRANCH"
+          fi
+
+          TAG_TARGET=$(git rev-parse HEAD)
+          echo "TAG_TARGET=$TAG_TARGET" >> "$GITHUB_ENV"
+
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
+            git push origin "refs/tags/$RELEASE_TAG"
+          fi
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run dist -- --publish always
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          IS_DRAFT: ${{ needs.prepare.outputs.draft }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          FALLBACK_SHA: ${{ github.sha }}
+        run: |
+          FLAGS=()
+          if [ "$IS_DRAFT" = "true" ]; then
+            FLAGS+=(--draft)
+          fi
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+
+          RESOLVED_TARGET="${TAG_TARGET:-$FALLBACK_SHA}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist-assets/* --clobber
+          else
+            gh release create "$RELEASE_TAG" dist-assets/* \
+              --target "$RESOLVED_TARGET" \
+              --title "Fontastic $RELEASE_TAG" \
+              --generate-notes \
+              "${FLAGS[@]}"
+          fi

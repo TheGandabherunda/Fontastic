@@ -25,9 +25,10 @@ import { buildFontQuery, getDb, getSettings, updateSettings } from './db';
 import { FONT_CATEGORIES, getFontGlyphs } from './fonts';
 import { downloadGoogleFont, listGoogleFonts, removeCachedGoogleFont } from './googleFonts';
 import { logError, getLogsDir, getRecentErrors, logInfo } from './logger';
+import { getOsDisplayName } from './paths';
 import { isProductionBuild } from './runtime';
 import { runScanInWorker } from './scanRunner';
-import { getWindowsSystemFontsFolder } from './scanner';
+import { getPrimarySystemFontsFolder } from './scanner';
 import { checkForUpdates, installUpdate } from './updater';
 import { startWatcher, stopWatcher } from './watch';
 
@@ -329,7 +330,10 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   });
 
   ipcMain.handle('folders:add-system', async () => {
-    const sysPath = getWindowsSystemFontsFolder();
+    const sysPath = getPrimarySystemFontsFolder();
+    if (!fs.existsSync(sysPath)) {
+      throw new Error(`System fonts folder not found: ${sysPath}`);
+    }
     const existing = db.prepare(`SELECT * FROM source_folders WHERE path = ?`).get(sysPath) as
       SourceFolder | undefined;
     if (existing) {
@@ -341,7 +345,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       .run(sysPath);
     const folderId = Number(info.lastInsertRowid);
     startWatcher(folderId, sysPath, watchCallback);
-    logInfo(`Added Windows System Fonts folder #${folderId}: ${sysPath}`);
+    logInfo(`Added ${getOsDisplayName()} System Fonts folder #${folderId}: ${sysPath}`);
     return db.prepare(`SELECT * FROM source_folders WHERE id = ?`).get(folderId) as SourceFolder;
   });
 

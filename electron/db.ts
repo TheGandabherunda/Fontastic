@@ -1,8 +1,8 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { AppSettings, FontFilters } from '@shared/types';
+import { getAppDataDir } from './paths';
 
 let dbInstance: Database.Database | null = null;
 let currentDbPath: string | null = null;
@@ -11,11 +11,7 @@ export function getDbPath(): string {
   if (process.env.FONTASTIC_DB_PATH) {
     return process.env.FONTASTIC_DB_PATH;
   }
-  return path.join(
-    process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
-    'Fontastic',
-    'database.sqlite'
-  );
+  return path.join(getAppDataDir(), 'database.sqlite');
 }
 
 export function getDb(customPath?: string): Database.Database {

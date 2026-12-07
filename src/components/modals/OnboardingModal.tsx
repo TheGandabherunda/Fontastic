@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { FolderPlus, Globe, Monitor, Shield, CheckCircle2 } from 'lucide-react';
 import { FontasticLogo } from '@/components/ui/Logo';
+import { getSystemFontsPathHint } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
 export function OnboardingModal() {
@@ -35,7 +36,7 @@ export function OnboardingModal() {
             <div>
               <Dialog.Title className="text-xl font-semibold">Welcome to Fontastic</Dialog.Title>
               <Dialog.Description className="text-xs text-muted-foreground">
-                Fast, open-source Windows font manager — private, local-first, non-destructive.
+                Fast, open-source desktop font manager — private, local-first, non-destructive.
               </Dialog.Description>
             </div>
           </div>
@@ -85,9 +86,9 @@ export function OnboardingModal() {
                 >
                   <Monitor className="h-4 w-4 text-primary shrink-0" />
                   <div>
-                    <div className="font-medium">Windows System Fonts</div>
+                    <div className="font-medium">System Fonts</div>
                     <div className="text-[11px] text-muted-foreground">
-                      Read-only C:\Windows\Fonts
+                      Read-only {getSystemFontsPathHint()}
                     </div>
                   </div>
                 </button>

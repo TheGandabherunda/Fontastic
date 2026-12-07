@@ -25,7 +25,7 @@ export function FontMetadataTab({ font }: { font: FontItem }) {
     ['Designer', font.designer],
     ['Version', font.version_str],
     ['File Size', `${(font.file_size / 1024).toFixed(1)} KB`],
-    ['Windows Status', font.installed_in_windows ? 'Installed in Windows' : 'Managed by Fontastic'],
+    ['System Status', font.installed_in_windows ? 'Installed on system' : 'Managed by Fontastic'],
     ['File Path', font.file_path],
     ['SHA-256', font.content_hash],
   ];

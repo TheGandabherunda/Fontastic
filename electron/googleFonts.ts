@@ -1,20 +1,16 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { FontItem, GoogleFontItem } from '@shared/types';
 import { getDb } from './db';
 import { classifyFontCategory, extractFontFacesMetadata, type ExtractedFontRecord } from './fonts';
 import { logInfo, logWarn } from './logger';
+import { getAppDataDir } from './paths';
 
 export function getGoogleFontsCacheDir(): string {
   if (process.env.FONTASTIC_GOOGLE_CACHE_DIR) {
     return process.env.FONTASTIC_GOOGLE_CACHE_DIR;
   }
-  return path.join(
-    process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
-    'Fontastic',
-    'google-fonts-cache'
-  );
+  return path.join(getAppDataDir(), 'google-fonts-cache');
 }
 
 const STARTER_CATALOG: Array<Omit<GoogleFontItem, 'isCached' | 'cachedFontIds'>> = [

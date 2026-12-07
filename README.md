@@ -1,8 +1,8 @@
 # Fontastic
 
-An open-source Windows font manager (Windows 10/11 x64) inspired by the core workflow of FontBase: browse, preview, organize, and activate fonts cleanly without modifying your original files.
+An open-source cross-platform font manager (Windows, macOS, and Linux) inspired by the core workflow of FontBase: browse, preview, organize, and activate fonts cleanly without modifying your original files.
 
-Built with Electron, TypeScript (strict), React, electron-vite, Tailwind CSS, Radix UI, Zustand, TanStack Virtual, SQLite (`better-sqlite3`), `fontkit`, `chokidar`, `koffi`, `zod`, `electron-log`, and `electron-updater`.
+Built with Electron, TypeScript (strict), React, Vite, esbuild, Tailwind CSS, Radix UI, Zustand, TanStack Virtual, SQLite (`better-sqlite3`), `fontkit`, `chokidar`, `koffi`, `zod`, `electron-log`, and `electron-updater`.
 
 ## Privacy Policy
 
@@ -10,7 +10,7 @@ Built with Electron, TypeScript (strict), React, electron-vite, Tailwind CSS, Ra
 
 ## Prerequisites
 
-- Windows 10 or Windows 11 (x64)
+- Windows 10/11 (x64), macOS (Apple Silicon / Intel), or Linux (x64)
 - Node.js 20+ (see `.nvmrc`)
 - npm
 
@@ -34,7 +34,10 @@ npm run dev
 |---------|-------------|
 | `npm run dev` | Start Vite + Electron in development mode |
 | `npm run build` | Build main, preload, worker, and renderer bundles into `out/` |
-| `npm run dist` | Build and package Windows NSIS installer in `release/` |
+| `npm run dist` | Build and package release artifacts for the current OS in `release/` |
+| `npm run dist:win` | Build and package Windows NSIS installer and portable ZIP |
+| `npm run dist:mac` | Build and package macOS DMG and ZIP (`arm64` + `x64`) |
+| `npm run dist:linux` | Build and package Linux AppImage, `.deb`, and `.tar.gz` |
 | `npm test` | Run Vitest unit & integration tests |
 | `npm run test:e2e` | Run Playwright Electron end-to-end smoke tests |
 | `npm run lint` | Run ESLint with zero warnings allowed |

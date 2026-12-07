@@ -4,7 +4,13 @@ const fs = require('node:fs');
 
 const root = path.resolve(__dirname, '..');
 const vitestEntry = path.resolve(root, 'node_modules/vitest/vitest.mjs');
-const electronExe = path.resolve(root, 'node_modules/electron/dist/electron.exe');
+const electronExe = (() => {
+  try {
+    return require('electron');
+  } catch {
+    return '';
+  }
+})();
 const extraArgs = process.argv.slice(2);
 
 function canLoadSqliteInCurrentNode() {
@@ -21,7 +27,7 @@ function canLoadSqliteInCurrentNode() {
 let runtime = process.execPath;
 const env = { ...process.env };
 
-if (!canLoadSqliteInCurrentNode() && fs.existsSync(electronExe)) {
+if (!canLoadSqliteInCurrentNode() && electronExe && fs.existsSync(electronExe)) {
   runtime = electronExe;
   env.ELECTRON_RUN_AS_NODE = '1';
 }

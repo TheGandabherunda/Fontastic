@@ -191,12 +191,12 @@ export function SettingsView() {
               onClick={async () => {
                 const changed = await api.fonts.checkWindowsInstalled();
                 await loadFonts();
-                showToast('info', `Windows font status refreshed (${changed} updated)`);
+                showToast('info', `System font status refreshed (${changed} updated)`);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Refresh Windows Installed Flags</span>
+              <span>Refresh System Font Flags</span>
             </button>
           </div>
         </section>

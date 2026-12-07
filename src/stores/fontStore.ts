@@ -307,6 +307,22 @@ async function runBatchActivation(
   }
 }
 
+function formatBatchActivationToast(
+  scope: string,
+  active: boolean,
+  res: BatchActivationResult
+): { type: ToastMessage['type']; message: string } {
+  return {
+    type: active ? (res.skippedWindowsInstalled > 0 ? 'warning' : 'success') : 'info',
+    message: active
+      ? `Activated ${res.activated} font(s) in ${scope}` +
+        (res.skippedWindowsInstalled > 0
+          ? ` (${res.skippedWindowsInstalled} already installed on system)`
+          : '')
+      : `Deactivated ${res.deactivated} font(s) in ${scope}`,
+  };
+}
+
 export const useFontStore = create<FontStoreState>()(
   persist(
     (set, get) => ({
@@ -857,7 +873,7 @@ export const useFontStore = create<FontStoreState>()(
           } else {
             const res = await api.activation.activateFont(fontId);
             if (res.alreadyInstalledInWindows) {
-              get().showToast('warning', res.message || 'Already installed in Windows');
+              get().showToast('warning', res.message || 'Already installed on system');
               await get().loadFonts();
               return;
             }
@@ -865,7 +881,7 @@ export const useFontStore = create<FontStoreState>()(
               set((state) => ({
                 activatedFonts: Array.from(new Set([...state.activatedFonts, fontId])),
               }));
-              get().showToast('success', 'Font activated for Windows session');
+              get().showToast('success', 'Font activated for system session');
             } else {
               get().showToast('error', res.message || 'Could not activate font');
             }
@@ -885,15 +901,7 @@ export const useFontStore = create<FontStoreState>()(
           active ? 'activate' : 'deactivate',
           family,
           () => api.activation.activateFamily(family, active),
-          (res) => ({
-            type: active ? (res.skippedWindowsInstalled > 0 ? 'warning' : 'success') : 'info',
-            message: active
-              ? `Activated ${res.activated} font(s) in "${family}"` +
-                (res.skippedWindowsInstalled > 0
-                  ? ` (${res.skippedWindowsInstalled} already installed in Windows)`
-                  : '')
-              : `Deactivated ${res.deactivated} font(s) in "${family}"`,
-          })
+          (res) => formatBatchActivationToast(`"${family}"`, active, res)
         );
       },
 
@@ -905,15 +913,7 @@ export const useFontStore = create<FontStoreState>()(
           active ? 'activate' : 'deactivate',
           colName,
           () => api.activation.activateCollection(collectionId, active),
-          (res) => ({
-            type: active ? (res.skippedWindowsInstalled > 0 ? 'warning' : 'success') : 'info',
-            message: active
-              ? `Activated ${res.activated} font(s) in collection` +
-                (res.skippedWindowsInstalled > 0
-                  ? ` (${res.skippedWindowsInstalled} already installed in Windows)`
-                  : '')
-              : `Deactivated ${res.deactivated} font(s) in collection`,
-          })
+          (res) => formatBatchActivationToast('collection', active, res)
         );
       },
 
@@ -926,15 +926,7 @@ export const useFontStore = create<FontStoreState>()(
           active ? 'activate' : 'deactivate',
           folderName,
           () => api.activation.activateFolder(folderId, active),
-          (res) => ({
-            type: active ? (res.skippedWindowsInstalled > 0 ? 'warning' : 'success') : 'info',
-            message: active
-              ? `Activated ${res.activated} font(s) in folder` +
-                (res.skippedWindowsInstalled > 0
-                  ? ` (${res.skippedWindowsInstalled} already installed in Windows)`
-                  : '')
-              : `Deactivated ${res.deactivated} font(s) in folder`,
-          })
+          (res) => formatBatchActivationToast('folder', active, res)
         );
       },
 
@@ -1048,7 +1040,7 @@ export const useFontStore = create<FontStoreState>()(
         } catch (err) {
           get().showToast(
             'error',
-            err instanceof Error ? err.message : 'Could not index Windows Fonts'
+            err instanceof Error ? err.message : 'Could not index System Fonts'
           );
         }
       },

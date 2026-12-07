@@ -2,10 +2,10 @@
   "productName": "Fontastic",
   "appId": "com.fontastic.app",
   "copyright": "Copyright © 2026 Fontastic Contributors",
+  "icon": "assets/icon.png",
   "directories": {
     "output": "release"
   },
-  "electronDist": "node_modules/electron/dist",
   "files": [
     "out/**/*",
     "assets/**/*",
@@ -15,19 +15,25 @@
   "asar": true,
   "asarUnpack": [
     "node_modules/better-sqlite3/**/*",
-    "node_modules/koffi/**/*"
+    "node_modules/koffi/**/*",
+    "node_modules/@koromix/**/*"
   ],
   "win": {
     "target": [
       {
         "target": "nsis",
         "arch": ["x64"]
+      },
+      {
+        "target": "zip",
+        "arch": ["x64"]
       }
     ],
     "icon": "assets/icon.ico",
-    "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+    "artifactName": "${productName}-${version}-win-${arch}.${ext}"
   },
   "nsis": {
+    "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
     "oneClick": false,
     "perMachine": false,
     "allowElevation": false,
@@ -40,6 +46,61 @@
     "license": "LICENSE",
     "deleteAppDataOnUninstall": false,
     "uninstallDisplayName": "Fontastic"
+  },
+  "mac": {
+    "category": "public.app-category.utilities",
+    "icon": "assets/icon.png",
+    "target": [
+      {
+        "target": "dmg",
+        "arch": ["arm64", "x64"]
+      },
+      {
+        "target": "zip",
+        "arch": ["arm64", "x64"]
+      }
+    ],
+    "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+    "darkModeSupport": true,
+    "hardenedRuntime": false,
+    "gatekeeperAssess": false
+  },
+  "dmg": {
+    "title": "${productName} ${version}",
+    "contents": [
+      {
+        "x": 130,
+        "y": 220
+      },
+      {
+        "x": 410,
+        "y": 220,
+        "type": "link",
+        "path": "/Applications"
+      }
+    ]
+  },
+  "linux": {
+    "category": "Utility",
+    "maintainer": "Fontastic Contributors <contributors@fontastic.app>",
+    "synopsis": "Fast, open-source font manager",
+    "description": "Private, local-first desktop font manager with live specimen previews, OpenType inspection, collections, Google Fonts integration, and safe font activation.",
+    "icon": "assets/icon.png",
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": ["x64"]
+      },
+      {
+        "target": "deb",
+        "arch": ["x64"]
+      },
+      {
+        "target": "tar.gz",
+        "arch": ["x64"]
+      }
+    ],
+    "artifactName": "${productName}-${version}-linux-${arch}.${ext}"
   },
   "publish": [
     {

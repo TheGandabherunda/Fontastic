@@ -97,7 +97,7 @@ const FontListRow = React.memo(function FontListRow({
           )}
           {isGoogle && <Globe className="h-3 w-3 text-muted-foreground shrink-0" />}
           {isWin && (
-            <span title="Already installed in Windows">
+            <span title="Already installed on system">
               <Monitor className="h-3 w-3 text-muted-foreground shrink-0" />
             </span>
           )}

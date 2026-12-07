@@ -107,7 +107,7 @@ const VariantRow = React.memo(function VariantRow({
             )}
             title={
               isWindowsInstalled
-                ? 'Already installed in Windows'
+                ? 'Already installed on system'
                 : isActivated
                   ? 'Deactivate style'
                   : 'Activate style'

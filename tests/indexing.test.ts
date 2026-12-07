@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
 import type { ActivationProgressEvent } from '../shared/types';
 import {
   activateWin32Font,
@@ -28,7 +29,20 @@ import {
   readFileHash,
 } from '../electron/fonts';
 import { parseGoogleMetadataPayload } from '../electron/googleFonts';
-import { getWindowsSystemFontsFolder, isFontFile, scanFolder } from '../electron/scanner';
+import {
+  getAppDataDir,
+  getDefaultLogsDir,
+  getOsDisplayName,
+  normalizeFsPath,
+} from '../electron/paths';
+import {
+  getPrimarySystemFontsFolder,
+  getSystemFontDirectories,
+  getUserFontDirectories,
+  getWindowsSystemFontsFolder,
+  isFontFile,
+  scanFolder,
+} from '../electron/scanner';
 import { processFolderScan } from '../electron/worker';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -109,6 +123,22 @@ describe('Font Indexing Engine & Metadata', () => {
     expect(isFontFile('sample.otc')).toBe(true);
     expect(isFontFile('sample.woff2')).toBe(false);
     expect(getWindowsSystemFontsFolder()).toContain('Fonts');
+    expect(getPrimarySystemFontsFolder('win32')).toContain('Fonts');
+    expect(getPrimarySystemFontsFolder('darwin')).toBe('/System/Library/Fonts');
+    expect(getPrimarySystemFontsFolder('linux')).toBe('/usr/share/fonts');
+    expect(getSystemFontDirectories('darwin')).toContain('/Library/Fonts');
+    expect(getSystemFontDirectories('linux')).toContain('/usr/share/fonts');
+    expect(getUserFontDirectories('darwin')[0]).toContain('Fonts');
+    expect(getUserFontDirectories('linux')[0]).toContain('fonts');
+    expect(getAppDataDir('win32')).toContain('Fontastic');
+    expect(getAppDataDir('darwin')).toContain('Application Support');
+    expect(getAppDataDir('linux')).toContain('Fontastic');
+    expect(getDefaultLogsDir('darwin')).toContain('Logs');
+    expect(getOsDisplayName('win32')).toBe('Windows');
+    expect(getOsDisplayName('darwin')).toBe('macOS');
+    expect(getOsDisplayName('linux')).toBe('Linux');
+    expect(normalizeFsPath('/tmp/FontA', 'linux')).not.toBe(normalizeFsPath('/tmp/fonta', 'linux'));
+    expect(normalizeFsPath('/tmp/FontA', 'win32')).toBe(normalizeFsPath('/tmp/fonta', 'win32'));
   });
 });
 
@@ -372,5 +402,90 @@ describe('Google Fonts & Win32 Activation', () => {
     expect(deactRes.deactivated).toBe(0);
 
     db.prepare(`DELETE FROM source_folders WHERE id = ?`).run(folderId);
+  });
+});
+
+describe('Release Version Control Helper', () => {
+  const require = createRequire(import.meta.url);
+  const { resolveReleaseVersion, updateChangelogContent } =
+    require('../scripts/release-version.js') as {
+      resolveReleaseVersion: (opts: {
+        currentVersion: string;
+        existingTags?: string[];
+        bump?: string;
+        explicitVersion?: string;
+      }) => { version: string; tag: string };
+      updateChangelogContent: (
+        existingContent: string,
+        version: string,
+        dateStr: string,
+        commitBullets?: string[]
+      ) => string;
+    };
+
+  it('resolves SemVer release bumps cleanly without colliding with existing tags', () => {
+    expect(
+      resolveReleaseVersion({ currentVersion: '0.1.0', existingTags: [], bump: 'auto' })
+    ).toEqual({
+      version: '0.1.0',
+      tag: 'v0.1.0',
+    });
+
+    expect(
+      resolveReleaseVersion({ currentVersion: '0.1.0', existingTags: ['v0.1.0'], bump: 'auto' })
+    ).toEqual({
+      version: '0.1.1',
+      tag: 'v0.1.1',
+    });
+
+    expect(
+      resolveReleaseVersion({
+        currentVersion: '0.1.0',
+        existingTags: ['v0.1.0', 'v0.1.1'],
+        bump: 'auto',
+      })
+    ).toEqual({
+      version: '0.1.2',
+      tag: 'v0.1.2',
+    });
+
+    expect(
+      resolveReleaseVersion({ currentVersion: '0.1.2', existingTags: ['v0.1.2'], bump: 'minor' })
+    ).toEqual({
+      version: '0.2.0',
+      tag: 'v0.2.0',
+    });
+
+    expect(
+      resolveReleaseVersion({ currentVersion: '0.2.0', existingTags: ['v0.2.0'], bump: 'major' })
+    ).toEqual({
+      version: '1.0.0',
+      tag: 'v1.0.0',
+    });
+
+    expect(
+      resolveReleaseVersion({
+        currentVersion: '0.2.0',
+        existingTags: ['v0.2.0'],
+        bump: 'custom',
+        explicitVersion: 'v0.3.0',
+      })
+    ).toEqual({
+      version: '0.3.0',
+      tag: 'v0.3.0',
+    });
+  });
+
+  it('updates CHANGELOG.md by promoting unreleased entries or commits into the release heading', () => {
+    const initial = `# Changelog\n\n## [Unreleased]\n\n### Added\n- Cross-platform builds\n`;
+    const first = updateChangelogContent(initial, '0.1.0', '2026-12-06', []);
+    expect(first).toContain('## [Unreleased]');
+    expect(first).toContain('## [0.1.0] - 2026-12-06');
+    expect(first).toContain('- Cross-platform builds');
+
+    const second = updateChangelogContent(first, '0.1.1', '2026-12-07', ['Fix toast contrast']);
+    expect(second).toContain('## [0.1.1] - 2026-12-07');
+    expect(second).toContain('- Fix toast contrast');
+    expect(second).toContain('## [0.1.0] - 2026-12-06');
   });
 });

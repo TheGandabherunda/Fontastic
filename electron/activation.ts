@@ -1,7 +1,7 @@
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import koffi from 'koffi';
 import type {
   ActivationProgressEvent,
   ActivationResult,
@@ -10,22 +10,38 @@ import type {
 } from '@shared/types';
 import { getDb } from './db';
 import { logError, logInfo, logWarn } from './logger';
-import { getWindowsSystemFontsFolder, getWindowsUserFontsFolder } from './scanner';
+import { getAppDataDir, getOsDisplayName, normalizeFsPath } from './paths';
+import { getSystemFontDirectories, getUserFontDirectories, isFontFile } from './scanner';
 
 export function getActivatedCacheDir(): string {
   if (process.env.FONTASTIC_ACTIVATION_CACHE_DIR) {
     return process.env.FONTASTIC_ACTIVATION_CACHE_DIR;
   }
-  return path.join(
-    process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
-    'Fontastic',
-    'activated-fonts'
-  );
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Fonts', 'Fontastic');
+  }
+  if (process.platform === 'linux') {
+    const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+    return path.join(dataHome, 'fonts', 'Fontastic');
+  }
+  return path.join(getAppDataDir(), 'activated-fonts');
 }
 
-// Win32 API bindings via koffi (Windows 10/11 x64)
-const gdi32 = process.platform === 'win32' ? koffi.load('gdi32.dll') : null;
-const user32 = process.platform === 'win32' ? koffi.load('user32.dll') : null;
+// Win32 API bindings loaded lazily via koffi only on Windows
+const koffiModule =
+  process.platform === 'win32'
+    ? (() => {
+        try {
+          return require('koffi') as typeof import('koffi');
+        } catch (err) {
+          logWarn('Could not load koffi on Windows:', err);
+          return null;
+        }
+      })()
+    : null;
+
+const gdi32 = koffiModule ? koffiModule.load('gdi32.dll') : null;
+const user32 = koffiModule ? koffiModule.load('user32.dll') : null;
 
 const AddFontResourceExW = gdi32
   ? gdi32.func('int __stdcall AddFontResourceExW(str16 name, uint32 fl, void *res)')
@@ -43,24 +59,45 @@ const HWND_BROADCAST = 0xffff;
 const WM_FONTCHANGE = 0x001d;
 
 export function broadcastFontChange(): void {
-  if (!SendNotifyMessageW) return;
-  try {
-    SendNotifyMessageW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
-  } catch (err) {
-    logWarn('Failed to broadcast WM_FONTCHANGE:', err);
+  if (SendNotifyMessageW) {
+    try {
+      SendNotifyMessageW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+    } catch (err) {
+      logWarn('Failed to broadcast WM_FONTCHANGE:', err);
+    }
+    return;
+  }
+  if (process.platform === 'linux' && !process.env.FONTASTIC_ACTIVATION_CACHE_DIR) {
+    try {
+      const child = spawn('fc-cache', ['-f', getActivatedCacheDir()], {
+        stdio: 'ignore',
+        detached: true,
+      });
+      child.on('error', () => {});
+      child.unref();
+    } catch {
+      // fc-cache is optional on headless environments
+    }
   }
 }
 
 function broadcastFontChangeAsync(): Promise<void> {
-  if (!SendNotifyMessageW) return Promise.resolve();
-  return new Promise((resolve) => {
-    SendNotifyMessageW.async(HWND_BROADCAST, WM_FONTCHANGE, 0, 0, (err: unknown) => {
-      if (err) {
-        logWarn('Failed to broadcast WM_FONTCHANGE:', err);
-      }
-      resolve();
+  if (SendNotifyMessageW) {
+    return new Promise((resolve) => {
+      SendNotifyMessageW.async(HWND_BROADCAST, WM_FONTCHANGE, 0, 0, (err: unknown) => {
+        if (err) {
+          logWarn('Failed to broadcast WM_FONTCHANGE:', err);
+        }
+        resolve();
+      });
     });
-  });
+  }
+  if (process.platform === 'linux' && !process.env.FONTASTIC_ACTIVATION_CACHE_DIR) {
+    return new Promise((resolve) => {
+      execFile('fc-cache', ['-f', getActivatedCacheDir()], { timeout: 5000 }, () => resolve());
+    });
+  }
+  return Promise.resolve();
 }
 
 function addFontResourceAsync(cachePath: string): Promise<number> {
@@ -150,28 +187,55 @@ function isFontInstalledInWindows(filePath: string, installedFiles: Set<string>)
   return isPathInWindowsFonts(filePath) || installedFiles.has(fileName);
 }
 
+function isInsideDir(targetPath: string, rootDir: string): boolean {
+  const normalizedTarget = normalizeFsPath(targetPath);
+  const normalizedRoot = normalizeFsPath(rootDir);
+  return (
+    normalizedTarget === normalizedRoot ||
+    normalizedTarget.startsWith(
+      normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep
+    )
+  );
+}
+
+function collectInstalledFonts(dir: string, excludedDir: string, out: Set<string>): void {
+  if (isInsideDir(dir, excludedDir)) return;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectInstalledFonts(fullPath, excludedDir, out);
+    } else if ((entry.isFile() || entry.isSymbolicLink()) && isFontFile(entry.name)) {
+      out.add(entry.name.toLowerCase());
+    }
+  }
+}
+
 export function getInstalledWindowsFontFiles(): Set<string> {
   const installed = new Set<string>();
-  const dirs = [getWindowsSystemFontsFolder(), getWindowsUserFontsFolder()];
+  const excludedDir = getActivatedCacheDir();
+  const dirs = [...getSystemFontDirectories(), ...getUserFontDirectories()];
 
   for (const dir of dirs) {
-    try {
-      if (!fs.existsSync(dir)) continue;
-      for (const entry of fs.readdirSync(dir)) {
-        installed.add(entry.toLowerCase());
-      }
-    } catch {
-      // Ignore inaccessible folder
+    if (fs.existsSync(dir)) {
+      collectInstalledFonts(dir, excludedDir, installed);
     }
   }
   return installed;
 }
 
 export function isPathInWindowsFonts(filePath: string): boolean {
-  const normalized = path.resolve(filePath).toLowerCase();
-  const sysDir = path.resolve(getWindowsSystemFontsFolder()).toLowerCase();
-  const usrDir = path.resolve(getWindowsUserFontsFolder()).toLowerCase();
-  return normalized.startsWith(sysDir + path.sep) || normalized.startsWith(usrDir + path.sep);
+  const excludedDir = getActivatedCacheDir();
+  if (isInsideDir(filePath, excludedDir)) {
+    return false;
+  }
+  const dirs = [...getSystemFontDirectories(), ...getUserFontDirectories()];
+  return dirs.some((dir) => isInsideDir(filePath, dir));
 }
 
 export function refreshWindowsInstalledFlags(): number {
@@ -220,7 +284,7 @@ export function activateWin32Font(
     return {
       success: false,
       alreadyInstalledInWindows: true,
-      message: 'This font is already installed in Windows and cannot be managed by Fontastic.',
+      message: `This font is already installed on ${getOsDisplayName()} and cannot be managed by Fontastic.`,
     };
   }
 
@@ -274,7 +338,7 @@ async function activateWin32FontAsync(
     return {
       success: false,
       alreadyInstalledInWindows: true,
-      message: 'This font is already installed in Windows and cannot be managed by Fontastic.',
+      message: `This font is already installed on ${getOsDisplayName()} and cannot be managed by Fontastic.`,
     };
   }
 

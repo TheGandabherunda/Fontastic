@@ -11,7 +11,23 @@ env:
 
 jobs:
   test-and-build:
-    runs-on: windows-latest
+    name: Test & Package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-latest
+            dist_script: dist:win
+          - platform: macos
+            runner: macos-latest
+            dist_script: dist:mac
+          - platform: linux
+            runner: ubuntu-latest
+            dist_script: dist:linux
+
+    runs-on: ${{ matrix.runner }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,6 +40,16 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Rebuild native modules for Electron
+        run: npx electron-builder install-app-deps
+
+      - name: Install Linux Electron system dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          npx playwright install-deps chromium
 
       - name: Run lint
         run: npm run lint
@@ -40,8 +66,15 @@ jobs:
       - name: Build application
         run: npm run build
 
-      - name: Run Electron E2E smoke test
+      - name: Run Electron E2E smoke test (Windows / macOS)
+        if: matrix.platform != 'linux'
         run: npm run test:e2e
 
-      - name: Build NSIS installer
-        run: npm run dist
+      - name: Run Electron E2E smoke test (Linux headless)
+        if: matrix.platform == 'linux'
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1366x900x24" npm run test:e2e
+
+      - name: Package application (${{ matrix.platform }})
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run ${{ matrix.dist_script }} -- --publish never

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.ttc', '.otc']);
@@ -45,4 +46,35 @@ export function getWindowsUserFontsFolder(): string {
     process.env.LOCALAPPDATA ||
     path.join(process.env.USERPROFILE || 'C:\\Users\\Default', 'AppData', 'Local');
   return path.join(localAppData, 'Microsoft', 'Windows', 'Fonts');
+}
+
+export function getSystemFontDirectories(platform = process.platform): string[] {
+  if (platform === 'win32') {
+    return [getWindowsSystemFontsFolder()];
+  }
+  if (platform === 'darwin') {
+    return ['/System/Library/Fonts', '/Library/Fonts'];
+  }
+  return ['/usr/share/fonts', '/usr/local/share/fonts'];
+}
+
+export function getUserFontDirectories(platform = process.platform): string[] {
+  if (platform === 'win32') {
+    return [getWindowsUserFontsFolder()];
+  }
+  if (platform === 'darwin') {
+    return [path.join(os.homedir(), 'Library', 'Fonts')];
+  }
+  const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+  return [path.join(dataHome, 'fonts'), path.join(os.homedir(), '.fonts')];
+}
+
+export function getPrimarySystemFontsFolder(platform = process.platform): string {
+  if (platform === 'win32') {
+    return getWindowsSystemFontsFolder();
+  }
+  if (platform === 'darwin') {
+    return '/System/Library/Fonts';
+  }
+  return '/usr/share/fonts';
 }
