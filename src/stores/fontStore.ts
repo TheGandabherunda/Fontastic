@@ -120,7 +120,9 @@ interface FontStoreState {
   theme: 'light' | 'dark' | 'system';
   activatedFonts: number[];
   favoriteFonts: number[];
+  favoriteGoogleFamilies: string[];
   pinnedFonts: number[];
+  pinnedGoogleFonts: string[];
   collections: Collection[];
   tags: Tag[];
   folders: SourceFolder[];
@@ -212,6 +214,8 @@ interface FontStoreState {
   toggleFavorite: (fontId: number) => Promise<void>;
   togglePin: (fontId: number) => void;
   addCompareFont: (fontId: number) => void;
+  togglePinGoogle: (family: string) => void;
+  addCompareGoogleFont: (family: string) => void;
   clearPinned: () => void;
   deleteFont: (fontId: number) => Promise<void>;
 
@@ -234,8 +238,9 @@ interface FontStoreState {
   removeTagFromFont: (fontId: number, tagId: number) => Promise<void>;
 
   loadGoogleFonts: (refresh?: boolean) => Promise<void>;
-  downloadGoogleFont: (family: string) => Promise<void>;
-  removeGoogleFontCache: (family: string) => Promise<void>;
+  activateGoogleFont: (family: string) => Promise<void>;
+  deactivateGoogleFont: (family: string) => Promise<void>;
+  toggleGoogleFavorite: (item: GoogleFontItem) => Promise<void>;
 
   setScanProgress: (ev: ScanProgressEvent | null) => void;
   setActivationProgress: (ev: ActivationProgressEvent | null) => void;
@@ -300,6 +305,28 @@ async function runBatchActivation(
       const toastMsg = formatToast(res);
       get().showToast(toastMsg.type, toastMsg.message);
     }
+    if (mode === 'deactivate' && !get().settings.keepGoogleFontsCachedAfterDeactivate) {
+      const curFont = get().selectedFont;
+      await Promise.all([
+        get().refreshSidebarData(),
+        get().loadFonts(),
+        get().loadGoogleFonts(false),
+      ]);
+      if (curFont?.is_google_font === 1 && !get().activatedFonts.includes(curFont.id)) {
+        const gFam = curFont.google_family || curFont.family;
+        const catalogItem = get().googleFonts.find((g) => g.family === gFam) ?? null;
+        if (!catalogItem?.isActive) {
+          set({
+            selectedFont: null,
+            selectedFamilyFonts: [],
+            selectedGoogleFont: catalogItem,
+            detailOpen: Boolean(catalogItem && get().detailOpen),
+          });
+        }
+      }
+    } else if (mode === 'deactivate' && get().sidebarSection === 'google') {
+      await get().loadGoogleFonts(false);
+    }
   } catch (err) {
     get().showToast('error', err instanceof Error ? err.message : 'Activation operation failed');
   } finally {
@@ -341,7 +368,9 @@ export const useFontStore = create<FontStoreState>()(
       theme: 'system',
       activatedFonts: [],
       favoriteFonts: [],
+      favoriteGoogleFamilies: [],
       pinnedFonts: [],
+      pinnedGoogleFonts: [],
       collections: [],
       tags: [],
       folders: [],
@@ -373,6 +402,7 @@ export const useFontStore = create<FontStoreState>()(
         onboardingCompleted: false,
         checkUpdatesOnStartup: false,
         showVariantsSeparately: false,
+        keepGoogleFontsCachedAfterDeactivate: false,
       },
       googleFonts: [],
       googleFontsOffline: false,
@@ -580,6 +610,13 @@ export const useFontStore = create<FontStoreState>()(
           if (partial.theme) {
             set({ theme: partial.theme });
           }
+          if (partial.keepGoogleFontsCachedAfterDeactivate === false) {
+            await Promise.all([
+              get().refreshSidebarData(),
+              get().loadFonts(),
+              get().loadGoogleFonts(false),
+            ]);
+          }
         } catch (err) {
           get().showToast('error', err instanceof Error ? err.message : 'Failed to save settings');
         }
@@ -642,7 +679,7 @@ export const useFontStore = create<FontStoreState>()(
           set({ selectedGoogleFont: null });
           return;
         }
-        if (item.isCached) {
+        if (item.isActive) {
           try {
             const familyFonts = await api.fonts.getFamily(item.family);
             if (familyFonts.length > 0) {
@@ -735,6 +772,13 @@ export const useFontStore = create<FontStoreState>()(
             await get().loadGoogleFonts();
           }
           return;
+        }
+        if (
+          section === 'favorites' &&
+          get().favoriteGoogleFamilies.length > 0 &&
+          get().googleFonts.length === 0
+        ) {
+          await get().loadGoogleFonts();
         }
         if (section === 'corrupt') {
           const corruptFonts = await api.fonts.corrupt();
@@ -865,10 +909,38 @@ export const useFontStore = create<FontStoreState>()(
         const isCurrentlyActive = get().activatedFonts.includes(fontId);
         try {
           if (isCurrentlyActive) {
+            const targetFont =
+              get().fonts.find((f) => f.id === fontId) ??
+              (get().selectedFont?.id === fontId ? get().selectedFont : null);
             await api.activation.deactivateFont(fontId);
             set((state) => ({
               activatedFonts: state.activatedFonts.filter((id) => id !== fontId),
             }));
+            if (targetFont?.is_google_font === 1) {
+              await Promise.all([
+                get().refreshSidebarData(),
+                get().loadFonts(),
+                get().loadGoogleFonts(false),
+              ]);
+              if (
+                !get().settings.keepGoogleFontsCachedAfterDeactivate &&
+                get().selectedFont?.id === fontId
+              ) {
+                const gFam = targetFont.google_family || targetFont.family;
+                const remaining = await api.fonts.getFamily(targetFont.family);
+                if (remaining.length > 0) {
+                  await get().selectFont(remaining[0]);
+                } else {
+                  const catalogItem = get().googleFonts.find((g) => g.family === gFam) ?? null;
+                  set({
+                    selectedFont: null,
+                    selectedFamilyFonts: [],
+                    selectedGoogleFont: catalogItem,
+                    detailOpen: Boolean(catalogItem && get().detailOpen),
+                  });
+                }
+              }
+            }
             get().showToast('info', 'Font deactivated');
           } else {
             const res = await api.activation.activateFont(fontId);
@@ -966,7 +1038,9 @@ export const useFontStore = create<FontStoreState>()(
         const isFav = get().favoriteFonts.includes(fontId);
         try {
           await api.fonts.toggleFavorite(fontId, !isFav);
+          const favoriteGoogleFamilies = await api.googleFonts.listFavorites();
           set((state) => ({
+            favoriteGoogleFamilies,
             favoriteFonts: isFav
               ? state.favoriteFonts.filter((id) => id !== fontId)
               : [...state.favoriteFonts, fontId],
@@ -993,7 +1067,21 @@ export const useFontStore = create<FontStoreState>()(
             : [...state.pinnedFonts, fontId],
         })),
 
-      clearPinned: () => set({ pinnedFonts: [] }),
+      togglePinGoogle: (family) =>
+        set((state) => ({
+          pinnedGoogleFonts: state.pinnedGoogleFonts.includes(family)
+            ? state.pinnedGoogleFonts.filter((f) => f !== family)
+            : [...state.pinnedGoogleFonts, family],
+        })),
+
+      addCompareGoogleFont: (family) =>
+        set((state) => ({
+          pinnedGoogleFonts: state.pinnedGoogleFonts.includes(family)
+            ? state.pinnedGoogleFonts
+            : [...state.pinnedGoogleFonts, family],
+        })),
+
+      clearPinned: () => set({ pinnedFonts: [], pinnedGoogleFonts: [] }),
 
       deleteFont: async (fontId) => {
         try {
@@ -1231,54 +1319,125 @@ export const useFontStore = create<FontStoreState>()(
         }
       },
 
-      downloadGoogleFont: async (family) => {
+      activateGoogleFont: async (family) => {
+        if (get().activationProgress) {
+          get().showToast('info', 'Another activation operation is already in progress');
+          return;
+        }
         set({ downloadingGoogleFamily: family });
         try {
           const res = await api.googleFonts.download(family);
           if (!res.success) {
-            get().showToast('error', res.error || `Could not download ${family}`);
+            get().showToast('error', res.error || `Could not activate "${family}"`);
             return;
           }
-          await get().loadGoogleFonts(false);
-          await get().refreshSidebarData();
-          await get().loadFonts();
-          if (get().selectedGoogleFont?.family === family && res.fonts.length > 0) {
+          const actRes = await api.activation.activateFamily(family, true);
+          if (actRes.activated === 0 && !get().settings.keepGoogleFontsCachedAfterDeactivate) {
+            await api.googleFonts.removeCache(family);
+          }
+          await Promise.all([
+            get().loadGoogleFonts(false),
+            get().refreshSidebarData(),
+            get().loadFonts(),
+          ]);
+          if (
+            actRes.activated > 0 &&
+            get().selectedGoogleFont?.family === family &&
+            res.fonts.length > 0
+          ) {
             const regular =
               res.fonts.find((f) => (f.weight || 400) === 400 && f.italic === 0) ?? res.fonts[0];
             await get().selectFont(regular);
           }
-          get().showToast(
-            'success',
-            `Downloaded and cached "${family}" (${res.fonts.length} styles)`
-          );
+          if (actRes.activated > 0) {
+            get().showToast('success', `Activated "${family}" (${actRes.activated} styles)`);
+          } else if (actRes.skippedWindowsInstalled > 0) {
+            get().showToast('warning', `"${family}" is already installed on your system`);
+          } else {
+            get().showToast('error', `Could not activate "${family}"`);
+          }
         } catch (err) {
-          get().showToast('error', err instanceof Error ? err.message : 'Download failed');
+          get().showToast('error', err instanceof Error ? err.message : 'Activation failed');
         } finally {
           set({ downloadingGoogleFamily: null });
         }
       },
 
-      removeGoogleFontCache: async (family) => {
-        await api.googleFonts.removeCache(family);
-        await get().loadGoogleFonts(false);
-        await get().refreshSidebarData();
-        await get().loadFonts();
-        const curFont = get().selectedFont;
-        if (curFont && (curFont.google_family === family || curFont.family === family)) {
-          const catalogItem = get().googleFonts.find((g) => g.family === family) ?? null;
-          set({
-            selectedFont: null,
-            selectedFamilyFonts: [],
-            selectedGoogleFont: catalogItem,
-            detailOpen: Boolean(catalogItem && get().detailOpen),
-            settingsOpen: false,
-            previewOpen: false,
-            previewSource: 'footer',
-            previewTargetGoogleVariant: null,
-            detailTab: 'variants',
-          });
+      deactivateGoogleFont: async (family) => {
+        set({ downloadingGoogleFamily: family });
+        try {
+          const keepCache = get().settings.keepGoogleFontsCachedAfterDeactivate;
+          if (keepCache) {
+            await api.activation.activateFamily(family, false);
+          } else {
+            await api.googleFonts.removeCache(family);
+          }
+          await Promise.all([
+            get().loadGoogleFonts(false),
+            get().refreshSidebarData(),
+            get().loadFonts(),
+          ]);
+          const curFont = get().selectedFont;
+          if (curFont && (curFont.google_family === family || curFont.family === family)) {
+            const catalogItem = get().googleFonts.find((g) => g.family === family) ?? null;
+            set({
+              selectedFont: null,
+              selectedFamilyFonts: [],
+              selectedGoogleFont: catalogItem,
+              detailOpen: Boolean(catalogItem && get().detailOpen),
+              settingsOpen: false,
+              previewOpen: false,
+              previewSource: 'footer',
+              previewTargetGoogleVariant: null,
+              detailTab: 'variants',
+            });
+          }
+          get().showToast(
+            'info',
+            keepCache ? `Deactivated "${family}"` : `Deactivated and uninstalled "${family}"`
+          );
+        } catch (err) {
+          get().showToast(
+            'error',
+            err instanceof Error ? err.message : `Could not deactivate "${family}"`
+          );
+        } finally {
+          set({ downloadingGoogleFamily: null });
         }
-        get().showToast('info', `Removed cached Google Font "${family}"`);
+      },
+
+      toggleGoogleFavorite: async (item) => {
+        const isFav = get().favoriteGoogleFamilies.includes(item.family) || item.isFavorite;
+        const nextFav = !isFav;
+        try {
+          await api.googleFonts.toggleFavorite(item.family, nextFav);
+          const [favoriteGoogleFamilies, favoriteItems] = await Promise.all([
+            api.googleFonts.listFavorites(),
+            api.fonts.listFavorites(),
+          ]);
+          set((state) => ({
+            favoriteGoogleFamilies,
+            favoriteFonts: favoriteItems.map((f) => f.id),
+            googleFonts: state.googleFonts.map((g) =>
+              g.family === item.family ? { ...g, isFavorite: nextFav } : g
+            ),
+            selectedGoogleFont:
+              state.selectedGoogleFont?.family === item.family
+                ? { ...state.selectedGoogleFont, isFavorite: nextFav }
+                : state.selectedGoogleFont,
+          }));
+          if (get().sidebarSection === 'favorites') {
+            await get().loadFonts();
+          }
+          get().showToast(
+            nextFav ? 'success' : 'info',
+            nextFav
+              ? `Added "${item.family}" to Favorites`
+              : `Removed "${item.family}" from Favorites`
+          );
+        } catch (err) {
+          get().showToast('error', err instanceof Error ? err.message : 'Favorite toggle failed');
+        }
       },
 
       setScanProgress: (scanProgress) => set({ scanProgress }),
@@ -1302,20 +1461,23 @@ export const useFontStore = create<FontStoreState>()(
       },
 
       refreshSidebarData: async () => {
-        const [folders, collections, tags, activated, favorites, facets] = await Promise.all([
-          api.folders.list(),
-          api.collections.list(),
-          api.tags.list(),
-          api.activation.listActivated(),
-          api.fonts.listFavorites(),
-          api.fonts.facets(),
-        ]);
+        const [folders, collections, tags, activated, favorites, favoriteGoogleFamilies, facets] =
+          await Promise.all([
+            api.folders.list(),
+            api.collections.list(),
+            api.tags.list(),
+            api.activation.listActivated(),
+            api.fonts.listFavorites(),
+            api.googleFonts.listFavorites(),
+            api.fonts.facets(),
+          ]);
         set({
           folders,
           collections,
           tags,
           activatedFonts: activated.map((f) => f.id),
           favoriteFonts: favorites.map((f) => f.id),
+          favoriteGoogleFamilies,
           facets: normalizeFacets(facets),
         });
       },
@@ -1346,6 +1508,7 @@ export const useFontStore = create<FontStoreState>()(
         detailFontSize: state.detailFontSize,
         detailLineHeight: state.detailLineHeight,
         pinnedFonts: state.pinnedFonts,
+        pinnedGoogleFonts: state.pinnedGoogleFonts,
         previewFontSize: state.previewFontSize,
         previewLineHeight: state.previewLineHeight,
         previewLinePadding: state.previewLinePadding,

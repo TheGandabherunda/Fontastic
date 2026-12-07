@@ -1,19 +1,36 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FontItem, GoogleFontItem } from '@shared/types';
+import { type ExtractedFontRecord, classifyFontCategory, extractFontFacesMetadata } from './fonts';
+import { setBatchActivation } from './activation';
 import { getDb } from './db';
-import { classifyFontCategory, extractFontFacesMetadata, type ExtractedFontRecord } from './fonts';
+import { pruneInactiveGoogleFontsCache } from './googleCache';
 import { logInfo, logWarn } from './logger';
-import { getAppDataDir } from './paths';
+import { getGoogleFontsCacheDir, sanitizeGoogleFolderName } from './paths';
 
-export function getGoogleFontsCacheDir(): string {
-  if (process.env.FONTASTIC_GOOGLE_CACHE_DIR) {
-    return process.env.FONTASTIC_GOOGLE_CACHE_DIR;
+export { getGoogleFontsCacheDir };
+
+let cachedUserAgent: string | null = null;
+
+function getUserAgent(): string {
+  if (cachedUserAgent) return cachedUserAgent;
+  let version = process.env.FONTASTIC_APP_VERSION || process.env.npm_package_version || '';
+  if (!version) {
+    try {
+      const pkgPath = path.resolve(__dirname, '..', '..', 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+        version = pkg.version || '';
+      }
+    } catch {
+      // Ignore missing package.json fallback outside packaged bundles
+    }
   }
-  return path.join(getAppDataDir(), 'google-fonts-cache');
+  cachedUserAgent = `Fontastic/${version || '0.1.0'}`;
+  return cachedUserAgent;
 }
 
-const STARTER_CATALOG: Array<Omit<GoogleFontItem, 'isCached' | 'cachedFontIds'>> = [
+const STARTER_CATALOG: Array<Omit<GoogleFontItem, 'isActive' | 'activeFontIds' | 'isFavorite'>> = [
   {
     family: 'Inter',
     category: 'sans-serif',
@@ -273,7 +290,7 @@ const STARTER_CATALOG: Array<Omit<GoogleFontItem, 'isCached' | 'cachedFontIds'>>
 
 export function parseGoogleMetadataPayload(
   rawText: string
-): Array<Omit<GoogleFontItem, 'isCached' | 'cachedFontIds'>> {
+): Array<Omit<GoogleFontItem, 'isActive' | 'activeFontIds' | 'isFavorite'>> {
   // Google Fonts metadata endpoint prepends XSSI prefix )]}'
   const cleaned = rawText.replace(/^\)\]\}'\s*\n?/, '').trim();
   const parsed = JSON.parse(cleaned) as {
@@ -352,7 +369,7 @@ export async function listGoogleFonts(
       const timer = setTimeout(() => controller.abort(), 12_000);
       const res = await fetch('https://fonts.google.com/metadata/fonts', {
         signal: controller.signal,
-        headers: { 'User-Agent': 'Fontastic/0.1.0' },
+        headers: { 'User-Agent': getUserAgent() },
       });
       clearTimeout(timer);
 
@@ -399,17 +416,29 @@ export async function listGoogleFonts(
     }
   }
 
-  const cachedGoogleRows = db
-    .prepare(`SELECT id, google_family FROM fonts WHERE is_google_font = 1 AND is_corrupt = 0`)
+  const activeGoogleRows = db
+    .prepare(
+      `
+      SELECT f.id, COALESCE(f.google_family, f.family) AS google_family
+      FROM fonts f
+      INNER JOIN activation_state a ON a.font_id = f.id
+      WHERE f.is_google_font = 1 AND f.is_corrupt = 0
+    `
+    )
     .all() as Array<{ id: number; google_family: string | null }>;
 
-  const cachedMap = new Map<string, number[]>();
-  for (const row of cachedGoogleRows) {
+  const activeMap = new Map<string, number[]>();
+  for (const row of activeGoogleRows) {
     if (!row.google_family) continue;
-    const arr = cachedMap.get(row.google_family) || [];
+    const arr = activeMap.get(row.google_family) || [];
     arr.push(row.id);
-    cachedMap.set(row.google_family, arr);
+    activeMap.set(row.google_family, arr);
   }
+
+  const favRows = db.prepare(`SELECT family FROM google_favorites`).all() as Array<{
+    family: string;
+  }>;
+  const favSet = new Set(favRows.map((r) => r.family));
 
   const rows = db
     .prepare(`SELECT * FROM google_fonts_cache ORDER BY popularity ASC, family ASC`)
@@ -425,7 +454,7 @@ export async function listGoogleFonts(
   }>;
 
   const fonts: GoogleFontItem[] = rows.map((r) => {
-    const cachedIds = cachedMap.get(r.family) || [];
+    const activeIds = activeMap.get(r.family) || [];
     return {
       family: r.family,
       category: r.category,
@@ -435,8 +464,9 @@ export async function listGoogleFonts(
       designer: r.designer,
       license: r.license,
       popularity: r.popularity,
-      isCached: cachedIds.length > 0,
-      cachedFontIds: cachedIds,
+      isActive: activeIds.length > 0,
+      activeFontIds: activeIds,
+      isFavorite: favSet.has(r.family),
     };
   });
 
@@ -460,16 +490,12 @@ function ensureGoogleSourceFolderId(): number {
   return Number(res.lastInsertRowid);
 }
 
-function sanitizeFolderName(name: string): string {
-  return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
-}
-
 export async function downloadGoogleFont(
   family: string
 ): Promise<{ success: boolean; fonts: FontItem[]; error?: string }> {
   const db = getDb();
   const cacheDir = getGoogleFontsCacheDir();
-  const familyDir = path.join(cacheDir, sanitizeFolderName(family));
+  const familyDir = path.join(cacheDir, sanitizeGoogleFolderName(family));
 
   // If already downloaded locally, return existing cached fonts
   const existingCached = db
@@ -487,7 +513,7 @@ export async function downloadGoogleFont(
     const listUrl = `https://fonts.google.com/download/list?family=${encodeURIComponent(family)}`;
     const listRes = await fetch(listUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Fontastic/0.1.0' },
+      headers: { 'User-Agent': getUserAgent() },
     });
     clearTimeout(timer);
 
@@ -522,7 +548,7 @@ export async function downloadGoogleFont(
       if (!isFont && !isLicense) continue;
 
       const fileRes = await fetch(ref.url, {
-        headers: { 'User-Agent': 'Fontastic/0.1.0' },
+        headers: { 'User-Agent': getUserAgent() },
       });
       if (!fileRes.ok) continue;
 
@@ -604,6 +630,15 @@ export async function downloadGoogleFont(
       )
       .all(family) as FontItem[];
 
+    const isFavFamily = Boolean(
+      db.prepare(`SELECT 1 FROM google_favorites WHERE family = ?`).get(family)
+    );
+    if (isFavFamily && indexed.length > 0) {
+      const regular =
+        indexed.find((f) => (f.weight || 400) === 400 && f.italic === 0) ?? indexed[0];
+      db.prepare(`INSERT OR IGNORE INTO favorites (font_id) VALUES (?)`).run(regular.id);
+    }
+
     logInfo(`Downloaded and indexed Google Font "${family}" (${indexed.length} faces)`);
     return { success: true, fonts: indexed };
   } catch (err) {
@@ -617,18 +652,62 @@ export async function downloadGoogleFont(
   }
 }
 
+export function listGoogleFontFavorites(): string[] {
+  const db = getDb();
+  const rows = db
+    .prepare(`SELECT family FROM google_favorites ORDER BY family COLLATE NOCASE`)
+    .all() as Array<{ family: string }>;
+  return rows.map((r) => r.family);
+}
+
+export function toggleGoogleFontFavorite(family: string, add: boolean): boolean {
+  const db = getDb();
+  if (add) {
+    db.prepare(`INSERT OR IGNORE INTO google_favorites (family) VALUES (?)`).run(family);
+    const activeFaces = db
+      .prepare(
+        `
+        SELECT f.* FROM fonts f
+        INNER JOIN activation_state a ON a.font_id = f.id
+        WHERE f.is_google_font = 1 AND COALESCE(f.google_family, f.family) = ? AND f.is_corrupt = 0
+        ORDER BY f.weight ASC, f.italic ASC, f.subfamily ASC
+      `
+      )
+      .all(family) as FontItem[];
+    if (activeFaces.length > 0) {
+      const regular =
+        activeFaces.find((f) => (f.weight || 400) === 400 && f.italic === 0) ?? activeFaces[0];
+      db.prepare(`INSERT OR IGNORE INTO favorites (font_id) VALUES (?)`).run(regular.id);
+    }
+  } else {
+    db.prepare(`DELETE FROM google_favorites WHERE family = ?`).run(family);
+    db.prepare(
+      `
+      DELETE FROM favorites
+      WHERE font_id IN (
+        SELECT id FROM fonts WHERE is_google_font = 1 AND COALESCE(google_family, family) = ?
+      )
+    `
+    ).run(family);
+  }
+  return true;
+}
+
 export function removeCachedGoogleFont(family: string): boolean {
   const db = getDb();
-  const cacheDir = getGoogleFontsCacheDir();
-  const familyDir = path.join(cacheDir, sanitizeFolderName(family));
+  const matchingRows = db
+    .prepare(
+      `SELECT id FROM fonts WHERE is_google_font = 1 AND COALESCE(google_family, family) = ?`
+    )
+    .all(family) as Array<{ id: number }>;
 
-  db.prepare(`DELETE FROM fonts WHERE is_google_font = 1 AND google_family = ?`).run(family);
-  try {
-    if (fs.existsSync(familyDir)) {
-      fs.rmSync(familyDir, { recursive: true, force: true });
-    }
-  } catch (err) {
-    logWarn(`Could not delete cached Google Font folder ${familyDir}:`, err);
+  if (matchingRows.length > 0) {
+    setBatchActivation(
+      matchingRows.map((r) => r.id),
+      false
+    );
   }
+
+  pruneInactiveGoogleFontsCache(db, { force: true, families: [family] });
   return true;
 }

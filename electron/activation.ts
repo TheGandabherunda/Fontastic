@@ -9,6 +9,7 @@ import type {
   FontItem,
 } from '@shared/types';
 import { getDb } from './db';
+import { pruneInactiveGoogleFontsCache } from './googleCache';
 import { logError, logInfo, logWarn } from './logger';
 import { getAppDataDir, getOsDisplayName, normalizeFsPath } from './paths';
 import { getSystemFontDirectories, getUserFontDirectories, isFontFile } from './scanner';
@@ -499,6 +500,11 @@ export function deactivateFontById(fontId: number, broadcast = true): boolean {
   }
 
   db.prepare(`DELETE FROM activation_state WHERE font_id = ?`).run(fontId);
+  if (font?.is_google_font === 1) {
+    pruneInactiveGoogleFontsCache(db, {
+      families: [font.google_family || font.family],
+    });
+  }
   return true;
 }
 
@@ -684,6 +690,7 @@ async function runDeactivationBatchAsync(
     }
     if (result.deactivated > 0) {
       await broadcastFontChangeAsync();
+      pruneInactiveGoogleFontsCache(db);
     }
     tracker.finish();
     logInfo(
@@ -936,6 +943,9 @@ export function setBatchActivation(fontIds: number[], active: boolean): BatchAct
   if (fontIds.length > 0) {
     broadcastFontChange();
   }
+  if (!active) {
+    pruneInactiveGoogleFontsCache(getDb());
+  }
 
   return result;
 }
@@ -1026,6 +1036,7 @@ export async function reactivateSavedFontsAsync(
     db.transaction((ids: number[]) => {
       for (const id of ids) delStmt.run(id);
     })(remainingIds);
+    pruneInactiveGoogleFontsCache(db);
   }
 
   logInfo(
@@ -1062,6 +1073,7 @@ export function deactivateAllFonts(clearDbState = true): BatchActivationResult {
 
   if (clearDbState) {
     db.prepare(`DELETE FROM activation_state`).run();
+    pruneInactiveGoogleFontsCache(db);
   }
 
   if (deactivated > 0) {

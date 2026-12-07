@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Globe, RotateCcw, WifiOff } from 'lucide-react';
+import { Globe, Power, RotateCcw, WifiOff } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { GoogleFontItem } from '@shared/types';
 import { LogoSpinner } from '@/components/ui/Logo';
@@ -21,7 +21,7 @@ export function GoogleFontDetailBody({ item, activeTab }: GoogleFontDetailBodyPr
     detailLineHeight,
     googleFontsOffline,
     downloadingGoogleFamily,
-    downloadGoogleFont,
+    activateGoogleFont,
     openGoogleFontPreview,
     variableAxes,
     setDetailFontSize,
@@ -34,7 +34,7 @@ export function GoogleFontDetailBody({ item, activeTab }: GoogleFontDetailBodyPr
       detailLineHeight: s.detailLineHeight,
       googleFontsOffline: s.googleFontsOffline,
       downloadingGoogleFamily: s.downloadingGoogleFamily,
-      downloadGoogleFont: s.downloadGoogleFont,
+      activateGoogleFont: s.activateGoogleFont,
       openGoogleFontPreview: s.openGoogleFontPreview,
       variableAxes: s.variableAxes,
       setDetailFontSize: s.setDetailFontSize,
@@ -53,10 +53,10 @@ export function GoogleFontDetailBody({ item, activeTab }: GoogleFontDetailBodyPr
   }, [item.family, parsedVariants]);
 
   React.useEffect(() => {
-    if (!googleFontsOffline && !item.isCached) {
+    if (!googleFontsOffline && !item.isActive) {
       ensureGoogleFontStylesheet(item.family, item.variants);
     }
-  }, [item.family, item.variants, item.isCached, googleFontsOffline]);
+  }, [item.family, item.variants, item.isActive, googleFontsOffline]);
 
   const activeVariant =
     parsedVariants.find((v) => v.raw === selectedVariantKey) ?? parsedVariants[0];
@@ -222,26 +222,26 @@ export function GoogleFontDetailBody({ item, activeTab }: GoogleFontDetailBodyPr
         <Globe className="h-6 w-6 text-foreground" />
         <div className="space-y-1 max-w-md">
           <p className="text-sm font-semibold text-foreground">
-            Download & Cache to inspect{' '}
+            Activate "{item.family}" to inspect{' '}
             {activeTab === 'glyphs' ? 'all glyphs' : 'OpenType features'}
           </p>
           <p className="text-xs text-muted-foreground">
-            Fontastic reads complete OpenType tables, glyph maps, file hashes, tags, and local
-            activation once "{item.family}" is cached on disk.
+            Fontastic reads complete OpenType tables, glyph maps, and font metadata once "
+            {item.family}" is activated.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => void downloadGoogleFont(item.family)}
+          onClick={() => void activateGoogleFont(item.family)}
           disabled={isDownloading}
           className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >
           {isDownloading ? (
             <LogoSpinner className="h-3.5 w-3.5" />
           ) : (
-            <Download className="h-3.5 w-3.5" />
+            <Power className="h-3.5 w-3.5" />
           )}
-          <span>{isDownloading ? 'Downloading...' : 'Download & Cache Font'}</span>
+          <span>{isDownloading ? 'Activating...' : 'Activate Font'}</span>
         </button>
       </div>
     );
@@ -271,7 +271,7 @@ export function GoogleFontDetailBody({ item, activeTab }: GoogleFontDetailBodyPr
           ['License', item.license || 'Open Font License'],
           ['Popularity Rank', item.popularity ? `#${item.popularity}` : null],
           ['Catalog Variants', item.variants.join(', ')],
-          ['Cache Status', item.isCached ? 'Cached locally' : 'Online catalog (not cached yet)'],
+          ['Status', item.isActive ? 'Active' : 'Available on Google Fonts'],
         ].map(([label, val]) => (
           <div key={String(label)} className="grid grid-cols-3 gap-2 px-3 py-2">
             <dt className="text-muted-foreground">{label}</dt>

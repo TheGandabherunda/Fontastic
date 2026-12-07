@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Power, Star, Trash2 } from 'lucide-react';
+import { Power, Star, Trash2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { FontMetadataTab } from '@/components/detail/FontMetadataTab';
 import { GlyphGrid } from '@/components/detail/GlyphGrid';
@@ -23,9 +23,12 @@ export function FontDetail() {
     activatedFonts,
     activationProgress,
     favoriteFonts,
+    favoriteGoogleFamilies,
     deleteFont,
     downloadingGoogleFamily,
-    downloadGoogleFont,
+    activateGoogleFont,
+    deactivateGoogleFont,
+    toggleGoogleFavorite,
     detailTab,
     setDetailTab,
     closeDetail,
@@ -40,9 +43,12 @@ export function FontDetail() {
       activatedFonts: s.activatedFonts,
       activationProgress: s.activationProgress,
       favoriteFonts: s.favoriteFonts,
+      favoriteGoogleFamilies: s.favoriteGoogleFamilies,
       deleteFont: s.deleteFont,
       downloadingGoogleFamily: s.downloadingGoogleFamily,
-      downloadGoogleFont: s.downloadGoogleFont,
+      activateGoogleFont: s.activateGoogleFont,
+      deactivateGoogleFont: s.deactivateGoogleFont,
+      toggleGoogleFavorite: s.toggleGoogleFavorite,
       detailTab: s.detailTab,
       setDetailTab: s.setDetailTab,
       closeDetail: s.closeDetail,
@@ -68,7 +74,15 @@ export function FontDetail() {
   const isFavorite = font ? favoriteFonts.includes(font.id) : false;
   const isWindowsInstalled = font ? font.installed_in_windows === 1 : false;
   const familyHasActive = selectedFamilyFonts.some((f) => activatedFonts.includes(f.id));
-  const isDownloadingGoogle = gFont ? downloadingGoogleFamily === gFont.family : false;
+  const isBusyGoogle = gFont ? downloadingGoogleFamily === gFont.family : false;
+  const isGoogleCatalogActive = gFont
+    ? gFont.isActive || gFont.activeFontIds.some((id) => activatedFonts.includes(id))
+    : false;
+  const isGoogleCatalogFavorite = gFont
+    ? favoriteGoogleFamilies.includes(gFont.family) || gFont.isFavorite
+    : false;
+  const isGoogleLocalFont = Boolean(font && font.is_google_font === 1);
+  const googleFamilyName = font?.google_family || font?.family || '';
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
@@ -122,8 +136,18 @@ export function FontDetail() {
             <>
               <button
                 type="button"
-                onClick={() => void toggleActivation(font.id)}
-                disabled={isWindowsInstalled}
+                onClick={() => {
+                  if (isGoogleLocalFont) {
+                    if (isActivated || familyHasActive) {
+                      void deactivateGoogleFont(googleFamilyName);
+                    } else {
+                      void activateGoogleFont(googleFamilyName);
+                    }
+                    return;
+                  }
+                  void toggleActivation(font.id);
+                }}
+                disabled={isWindowsInstalled || downloadingGoogleFamily === googleFamilyName}
                 className={cn(
                   'inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors',
                   isWindowsInstalled
@@ -133,17 +157,25 @@ export function FontDetail() {
                       : 'bg-primary text-primary-foreground hover:opacity-90'
                 )}
               >
-                <Power className="h-3.5 w-3.5" />
+                {isGoogleLocalFont && downloadingGoogleFamily === googleFamilyName ? (
+                  <LogoSpinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Power className="h-3.5 w-3.5" />
+                )}
                 <span>
                   {isWindowsInstalled
                     ? 'Installed on System'
-                    : isActivated
-                      ? 'Deactivate Style'
-                      : 'Activate Style'}
+                    : isGoogleLocalFont
+                      ? isActivated || familyHasActive
+                        ? 'Deactivate'
+                        : 'Activate'
+                      : isActivated
+                        ? 'Deactivate Style'
+                        : 'Activate Style'}
                 </span>
               </button>
 
-              {selectedFamilyFonts.length > 1 && (
+              {!isGoogleLocalFont && selectedFamilyFonts.length > 1 && (
                 <button
                   type="button"
                   onClick={() => void activateFamily(font.family, !familyHasActive)}
@@ -172,32 +204,71 @@ export function FontDetail() {
                 <Star className={cn('h-3.5 w-3.5', isFavorite && 'fill-current')} />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteOpen(true)}
-                className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                aria-label="Remove from library"
-                title="Remove from Fontastic library"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              {!isGoogleLocalFont && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  aria-label="Remove from library"
+                  title="Remove from Fontastic library"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
             </>
           )}
 
           {gFont && (
-            <button
-              type="button"
-              onClick={() => void downloadGoogleFont(gFont.family)}
-              disabled={isDownloadingGoogle}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {isDownloadingGoogle ? (
-                <LogoSpinner className="h-3.5 w-3.5" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              <span>{isDownloadingGoogle ? 'Downloading...' : 'Download & Cache'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isGoogleCatalogActive) {
+                    void deactivateGoogleFont(gFont.family);
+                  } else {
+                    void activateGoogleFont(gFont.family);
+                  }
+                }}
+                disabled={isBusyGoogle}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors disabled:opacity-50',
+                  isGoogleCatalogActive
+                    ? 'bg-foreground text-background hover:opacity-90'
+                    : 'bg-primary text-primary-foreground hover:opacity-90'
+                )}
+              >
+                {isBusyGoogle ? (
+                  <LogoSpinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Power className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {isBusyGoogle
+                    ? isGoogleCatalogActive
+                      ? 'Deactivating...'
+                      : 'Activating...'
+                    : isGoogleCatalogActive
+                      ? 'Deactivate'
+                      : 'Activate'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusyGoogle}
+                onClick={() => void toggleGoogleFavorite(gFont)}
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-xl transition-colors disabled:opacity-50',
+                  isGoogleCatalogFavorite
+                    ? 'bg-accent text-foreground'
+                    : 'bg-muted text-muted-foreground hover:bg-accent hover:text-foreground'
+                )}
+                aria-label="Toggle favorite"
+                title={isGoogleCatalogFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+              >
+                <Star className={cn('h-3.5 w-3.5', isGoogleCatalogFavorite && 'fill-current')} />
+              </button>
+            </>
           )}
         </div>
       </div>

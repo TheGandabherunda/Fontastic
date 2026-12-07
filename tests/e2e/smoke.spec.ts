@@ -42,6 +42,7 @@ async function launchIsolatedApp(extraEnv: Record<string, string> = {}) {
   env.FONTASTIC_DB_PATH = path.join(tempDir, 'e2e.sqlite');
   env.FONTASTIC_LOG_DIR = path.join(tempDir, 'logs');
   env.FONTASTIC_ACTIVATION_CACHE_DIR = path.join(tempDir, 'activated-fonts');
+  env.FONTASTIC_GOOGLE_CACHE_DIR = path.join(tempDir, 'google-fonts-cache');
   env.FONTASTIC_DISABLE_SINGLE_INSTANCE = '1';
   Object.assign(env, extraEnv);
 
@@ -167,6 +168,10 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
       .first()
       .click();
     await expect(comparePane.getByText('TestFont').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Add font to compare' }).click();
+    await page.getByRole('textbox', { name: 'Add font to compare search' }).fill('Inter');
+    await page.getByRole('option', { name: /Inter · Google Fonts/i }).click();
+    await expect(comparePane.getByText('Inter').first()).toBeVisible();
     await expect(
       comparePane.getByText('The quick brown fox jumps over the lazy dog 0123456789').first()
     ).toBeVisible();
@@ -447,15 +452,29 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await page.keyboard.press('Escape');
     await expect(tagMenu).toHaveCount(0);
 
-    // Verify Google Fonts Browser view, scroll-linked header logo rotation, and clicking a Google Font opens inline Detail
+    // Verify Google Fonts List view, Activate/Favorite controls (no Download), scroll logo rotation, and Detail
     await page.getByRole('button', { name: /Google Fonts/i }).click();
     await expect(page.getByPlaceholder('Search Google Fonts...')).toBeVisible();
-    await expect(page.getByText('Inter').first()).toBeVisible();
+    const googleListbox = page.getByRole('listbox', { name: 'Google Fonts list' });
+    await expect(googleListbox).toBeVisible();
+    const interRow = googleListbox.getByRole('option', { name: /Inter/i }).first();
+    await expect(interRow).toBeVisible();
+    await expect(page.getByRole('button', { name: /Download/i })).toHaveCount(0);
+    await interRow.hover();
+    await expect(interRow.getByRole('button', { name: /Activate/i })).toBeVisible();
+    await expect(interRow.getByRole('button', { name: 'Toggle favorite' })).toBeVisible();
+    await interRow.getByRole('button', { name: 'Toggle favorite' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: /Added "Inter" to Favorites/i })
+    ).toBeVisible();
+    expect(fs.existsSync(path.join(tempDir, 'google-fonts-cache', 'Inter'))).toBe(false);
+    await libraryNav.getByRole('button', { name: 'Favorites', exact: true }).click();
+    const favListbox = page.getByRole('listbox', { name: 'Fonts list' });
+    await expect(favListbox.getByRole('option', { name: /Inter/i })).toBeVisible();
+    await page.getByRole('button', { name: /Google Fonts/i }).click();
+    await expect(googleListbox).toBeVisible();
     const logoSpinnerEl = page.getByTestId('header-logo-spinner');
-    const googleScrollBox = page
-      .locator('div.overflow-y-auto')
-      .filter({ hasText: 'Inter' })
-      .first();
+    const googleScrollBox = googleListbox;
     const gBox = await googleScrollBox.boundingBox();
     expect(gBox).not.toBeNull();
     const readLogoAngle = async () =>
@@ -472,6 +491,9 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect.poll(readLogoAngle, { timeout: 3000 }).toBeLessThan(angleAfterDown);
     await page.getByText('Inter').first().click();
     await expect(backBtn).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Activate', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Toggle favorite' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Download/i })).toHaveCount(0);
     await expect(page.getByText(/Weights & Variants/i)).toBeVisible();
     await expect(page.getByText('Hello Type').first()).toBeVisible();
     await page.getByRole('button', { name: 'Info', exact: true }).click();
@@ -489,6 +511,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(settingsPane.getByText(/Re-activate fonts on launch/i)).toBeVisible();
     await expect(settingsPane.getByText(/Deactivate all fonts on quit/i)).toBeVisible();
     await expect(settingsPane.getByText(/Show weights & styles separately/i)).toBeVisible();
+    await expect(settingsPane.getByText(/Keep deactivated Google Fonts cached/i)).toBeVisible();
     await expect(settingsPane.getByText(/^Fontastic v/i)).toBeVisible();
     await expect(settingsPane.getByText(/Folders: \d+/i)).toHaveCount(0);
     await settingsPane.getByRole('button', { name: 'dark', exact: true }).click();

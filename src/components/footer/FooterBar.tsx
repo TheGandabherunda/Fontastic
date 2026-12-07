@@ -5,7 +5,7 @@ import { ThemeToggle } from '@/components/theme-toggle/ThemeToggle';
 import { CustomDropdown } from '@/components/ui/custom-dropdown';
 import { Slider } from '@/components/ui/slider';
 import { StepperNumberInput } from '@/components/ui/specimen-controls';
-import { buildFontDisplayEntries } from '@/lib/fontGroups';
+import { buildFontDisplayEntries, filterFavoriteGoogleItems } from '@/lib/fontGroups';
 import { useFontStore } from '@/stores/fontStore';
 
 const SECTION_LABELS: Record<string, string> = {
@@ -48,6 +48,7 @@ export function FooterBar() {
     corruptFonts,
     duplicateGroups,
     googleFonts,
+    favoriteGoogleFamilies,
     settings,
     activatedFonts,
     sampleText,
@@ -74,6 +75,7 @@ export function FooterBar() {
       corruptFonts: s.corruptFonts,
       duplicateGroups: s.duplicateGroups,
       googleFonts: s.googleFonts,
+      favoriteGoogleFamilies: s.favoriteGoogleFamilies,
       settings: s.settings,
       activatedFonts: s.activatedFonts,
       sampleText: s.sampleText,
@@ -139,6 +141,17 @@ export function FooterBar() {
     const activeTotal = hasAttributeFilters ? fonts.length : activatedFonts.length;
     scopeLabel = 'Active Fonts';
     scopeCountText = `${activeTotal} ${plural(activeTotal, 'active font', 'active fonts')}`;
+  } else if (sidebarSection === 'favorites') {
+    const extraGoogleFavs = filterFavoriteGoogleItems(
+      googleFonts,
+      favoriteGoogleFamilies,
+      fonts,
+      filters
+    );
+    const favTotalFonts = fonts.length + extraGoogleFavs.length;
+    const favTotalSets = familyCount + extraGoogleFavs.length;
+    scopeLabel = 'Favorites';
+    scopeCountText = formatListCount(favTotalFonts, favTotalSets);
   } else if (sidebarSection === 'google') {
     scopeLabel = 'Google Fonts';
     scopeCountText = `${googleFonts.length} ${plural(googleFonts.length, 'family', 'families')}`;

@@ -28,7 +28,12 @@ import {
   getFontGlyphs,
   readFileHash,
 } from '../electron/fonts';
-import { parseGoogleMetadataPayload } from '../electron/googleFonts';
+import { pruneInactiveGoogleFontsCache } from '../electron/googleCache';
+import {
+  listGoogleFontFavorites,
+  parseGoogleMetadataPayload,
+  toggleGoogleFontFavorite,
+} from '../electron/googleFonts';
 import {
   getAppDataDir,
   getDefaultLogsDir,
@@ -52,6 +57,7 @@ const FIXTURES_DIR = path.join(__dirname, 'fixtures');
 let tempDir: string;
 let dbPath: string;
 let activationCacheDir: string;
+let googleCacheDir: string;
 
 beforeAll(() => {
   const projectRoot = path.join(__dirname, '..');
@@ -60,8 +66,10 @@ beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fontastic-test-'));
   dbPath = path.join(tempDir, 'test.sqlite');
   activationCacheDir = path.join(tempDir, 'activated-cache');
+  googleCacheDir = path.join(tempDir, 'google-fonts-cache');
   process.env.FONTASTIC_DB_PATH = dbPath;
   process.env.FONTASTIC_ACTIVATION_CACHE_DIR = activationCacheDir;
+  process.env.FONTASTIC_GOOGLE_CACHE_DIR = googleCacheDir;
   process.env.FONTASTIC_LOG_DIR = path.join(tempDir, 'logs');
 });
 
@@ -69,6 +77,7 @@ afterAll(() => {
   closeDb();
   delete process.env.FONTASTIC_DB_PATH;
   delete process.env.FONTASTIC_ACTIVATION_CACHE_DIR;
+  delete process.env.FONTASTIC_GOOGLE_CACHE_DIR;
   delete process.env.FONTASTIC_LOG_DIR;
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
@@ -145,7 +154,7 @@ describe('Font Indexing Engine & Metadata', () => {
 describe('SQLite Migrations, Queries & Incremental Scanning', () => {
   it('runs migrations cleanly and tracks schema version', () => {
     const version = runMigrations(dbPath);
-    expect(version).toBe(5);
+    expect(version).toBe(6);
 
     const db = getDb(dbPath);
     const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all() as Array<{
@@ -162,6 +171,7 @@ describe('SQLite Migrations, Queries & Incremental Scanning', () => {
     expect(tableNames.has('activation_state')).toBe(true);
     expect(tableNames.has('settings')).toBe(true);
     expect(tableNames.has('google_fonts_cache')).toBe(true);
+    expect(tableNames.has('google_favorites')).toBe(true);
   });
 
   it('classifies font categories from OpenType PANOSE, sFamilyClass, fixed pitch, and names', () => {
@@ -529,5 +539,71 @@ describe('Release Version Control Helper', () => {
     expect(lock.packages[''].version).toBe('0.1.1');
     expect(changelog).toContain('## [0.1.1]');
     expect(changelog).toContain('- Improved toast legibility');
+  });
+});
+
+describe('Active-Only Google Fonts Cache & Favorites', () => {
+  it('stores Google Font favorites without caching files and cleans inactive cache by default', () => {
+    const db = getDb(dbPath);
+    updateSettings(db, { keepGoogleFontsCachedAfterDeactivate: false });
+
+    // 1. Starring an inactive Google Font never creates cache folders or fonts rows
+    toggleGoogleFontFavorite('MockFavoriteOnly', true);
+    expect(listGoogleFontFavorites()).toContain('MockFavoriteOnly');
+    expect(fs.existsSync(path.join(googleCacheDir, 'MockFavoriteOnly'))).toBe(false);
+    const favFontRows = db
+      .prepare(`SELECT COUNT(*) AS c FROM fonts WHERE google_family = 'MockFavoriteOnly'`)
+      .get() as { c: number };
+    expect(favFontRows.c).toBe(0);
+    toggleGoogleFontFavorite('MockFavoriteOnly', false);
+    expect(listGoogleFontFavorites()).not.toContain('MockFavoriteOnly');
+
+    // 2. Simulated cached Google Font stays hidden from queries unless active, and prunes on deactivate
+    const famDir = path.join(googleCacheDir, 'MockActiveGoogle');
+    fs.mkdirSync(famDir, { recursive: true });
+    const fontPath = path.join(famDir, 'MockActiveGoogle-Regular.ttf');
+    fs.copyFileSync(path.join(FIXTURES_DIR, 'TestFont-Regular.ttf'), fontPath);
+
+    const gFolderId = Number(
+      db
+        .prepare(`INSERT INTO source_folders (path, is_system, read_only) VALUES (?, 0, 0)`)
+        .run(googleCacheDir).lastInsertRowid
+    );
+    const fontInfo = db
+      .prepare(
+        `
+        INSERT INTO fonts (
+          source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
+          family, subfamily, weight, width, italic, is_variable, is_corrupt, is_google_font, google_family
+        ) VALUES (?, ?, 'MockActiveGoogle-Regular.ttf', 0, 1000, '1000', 'g_hash_1', 'MockActiveGoogle', 'Regular', 400, 5, 0, 0, 0, 1, 'MockActiveGoogle')
+      `
+      )
+      .run(gFolderId, fontPath);
+    const gFontId = Number(fontInfo.lastInsertRowid);
+
+    const queryBeforeActive = buildFontQuery({ search: 'MockActiveGoogle' });
+    expect(db.prepare(queryBeforeActive.sql).all(queryBeforeActive.params).length).toBe(0);
+
+    db.prepare(`INSERT INTO activation_state (font_id, reactivate_on_launch) VALUES (?, 1)`).run(
+      gFontId
+    );
+    const queryWhenActive = buildFontQuery({ search: 'MockActiveGoogle' });
+    expect(db.prepare(queryWhenActive.sql).all(queryWhenActive.params).length).toBe(1);
+
+    // 3. With keepGoogleFontsCachedAfterDeactivate = true, deactivating keeps files but hides inactive rows
+    updateSettings(db, { keepGoogleFontsCachedAfterDeactivate: true });
+    db.prepare(`DELETE FROM activation_state WHERE font_id = ?`).run(gFontId);
+    expect(pruneInactiveGoogleFontsCache(db)).toBe(0);
+    expect(fs.existsSync(famDir)).toBe(true);
+    expect(db.prepare(queryBeforeActive.sql).all(queryBeforeActive.params).length).toBe(0);
+
+    // 4. Switching setting off (default behavior) prunes inactive cache folder & DB rows immediately
+    updateSettings(db, { keepGoogleFontsCachedAfterDeactivate: false });
+    expect(pruneInactiveGoogleFontsCache(db)).toBe(1);
+    expect(fs.existsSync(famDir)).toBe(false);
+    const remainingRows = db
+      .prepare(`SELECT COUNT(*) AS c FROM fonts WHERE google_family = 'MockActiveGoogle'`)
+      .get() as { c: number };
+    expect(remainingRows.c).toBe(0);
   });
 });

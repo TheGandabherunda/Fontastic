@@ -22,6 +22,7 @@ interface CustomDropdownProps {
   onSelectCustom?: () => void;
   displayLabelOverride?: string;
   compactTrigger?: boolean;
+  maxVisibleOptions?: number;
 }
 
 /**
@@ -42,6 +43,7 @@ export function CustomDropdown({
   onSelectCustom,
   displayLabelOverride,
   compactTrigger = false,
+  maxVisibleOptions = 150,
 }: CustomDropdownProps) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
@@ -64,6 +66,11 @@ export function CustomDropdown({
     if (!q) return options;
     return options.filter((opt) => opt.label.toLowerCase().includes(q));
   }, [options, query]);
+
+  const visibleOptions = React.useMemo(
+    () => (maxVisibleOptions > 0 ? filtered.slice(0, maxVisibleOptions) : filtered),
+    [filtered, maxVisibleOptions]
+  );
 
   const updatePosition = React.useCallback(() => {
     const el = widthAnchorRef?.current ?? containerRef.current;
@@ -132,15 +139,17 @@ export function CustomDropdown({
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightedIdx((prev) => (filtered.length > 0 ? (prev + 1) % filtered.length : 0));
+      setHighlightedIdx((prev) =>
+        visibleOptions.length > 0 ? (prev + 1) % visibleOptions.length : 0
+      );
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightedIdx((prev) =>
-        filtered.length > 0 ? (prev - 1 + filtered.length) % filtered.length : 0
+        visibleOptions.length > 0 ? (prev - 1 + visibleOptions.length) % visibleOptions.length : 0
       );
-    } else if (e.key === 'Enter' && filtered[highlightedIdx]) {
+    } else if (e.key === 'Enter' && visibleOptions[highlightedIdx]) {
       e.preventDefault();
-      handleSelect(filtered[highlightedIdx].value);
+      handleSelect(visibleOptions[highlightedIdx].value);
     }
   };
 
@@ -201,36 +210,43 @@ export function CustomDropdown({
             </div>
 
             <div role="listbox" aria-label={ariaLabel} className="max-h-56 overflow-y-auto p-1">
-              {filtered.length === 0 ? (
+              {visibleOptions.length === 0 ? (
                 <div className="px-2.5 py-3 text-center text-[11px] text-muted-foreground">
                   No matches found
                 </div>
               ) : (
-                filtered.map((opt, idx) => {
-                  const isSelected = !displayLabelOverride && opt.value === value;
-                  const isHighlighted = idx === highlightedIdx;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onMouseEnter={() => setHighlightedIdx(idx)}
-                      onClick={() => handleSelect(opt.value)}
-                      className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
-                        isSelected
-                          ? 'bg-foreground text-background font-medium'
-                          : isHighlighted
-                            ? 'bg-accent text-foreground'
-                            : 'text-foreground/85 hover:bg-accent hover:text-foreground'
-                      )}
-                    >
-                      <span className="truncate">{opt.label}</span>
-                      {isSelected && <Check className="h-3 w-3 shrink-0" />}
-                    </button>
-                  );
-                })
+                <>
+                  {visibleOptions.map((opt, idx) => {
+                    const isSelected = !displayLabelOverride && opt.value === value;
+                    const isHighlighted = idx === highlightedIdx;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onMouseEnter={() => setHighlightedIdx(idx)}
+                        onClick={() => handleSelect(opt.value)}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+                          isSelected
+                            ? 'bg-foreground text-background font-medium'
+                            : isHighlighted
+                              ? 'bg-accent text-foreground'
+                              : 'text-foreground/85 hover:bg-accent hover:text-foreground'
+                        )}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {isSelected && <Check className="h-3 w-3 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                  {filtered.length > visibleOptions.length && (
+                    <div className="px-2.5 py-1.5 text-center text-[10.5px] text-muted-foreground">
+                      Showing {visibleOptions.length} of {filtered.length} — type to search more
+                    </div>
+                  )}
+                </>
               )}
             </div>
 

@@ -2,9 +2,14 @@ import React from 'react';
 import { Globe, Monitor, Power, Star } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useShallow } from 'zustand/react/shallow';
-import type { FontItem } from '@shared/types';
+import type { FontItem, GoogleFontItem } from '@shared/types';
+import { GoogleFontListRow } from '@/components/google-fonts/GoogleFontListRow';
 import { LogoSpinner } from '@/components/ui/Logo';
-import { buildFontDisplayEntries, type FontDisplayEntry } from '@/lib/fontGroups';
+import {
+  buildFontDisplayEntries,
+  filterFavoriteGoogleItems,
+  type FontDisplayEntry,
+} from '@/lib/fontGroups';
 import { loadFontFace } from '@/lib/fontPreview';
 import { cn } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
@@ -174,11 +179,29 @@ const FontListRow = React.memo(function FontListRow({
 });
 
 export function FontList({ fonts }: { fonts: FontItem[] }) {
-  const { showVariantsSeparately, selectedFont, selectFont, isLoading, fontSize } = useFontStore(
+  const {
+    showVariantsSeparately,
+    sidebarSection,
+    filters,
+    googleFonts,
+    favoriteGoogleFamilies,
+    selectedFont,
+    selectedGoogleFont,
+    selectFont,
+    selectGoogleFont,
+    isLoading,
+    fontSize,
+  } = useFontStore(
     useShallow((s) => ({
       showVariantsSeparately: s.settings.showVariantsSeparately,
+      sidebarSection: s.sidebarSection,
+      filters: s.filters,
+      googleFonts: s.googleFonts,
+      favoriteGoogleFamilies: s.favoriteGoogleFamilies,
       selectedFont: s.selectedFont,
+      selectedGoogleFont: s.selectedGoogleFont,
       selectFont: s.selectFont,
+      selectGoogleFont: s.selectGoogleFont,
       isLoading: s.isLoading,
       fontSize: s.fontSize,
     }))
@@ -192,8 +215,23 @@ export function FontList({ fonts }: { fonts: FontItem[] }) {
     [fonts, showVariantsSeparately]
   );
 
+  const favoriteGoogleItems = React.useMemo(() => {
+    if (sidebarSection !== 'favorites') return [];
+    return filterFavoriteGoogleItems(googleFonts, favoriteGoogleFamilies, fonts, filters);
+  }, [sidebarSection, googleFonts, favoriteGoogleFamilies, fonts, filters]);
+
+  const listItems = React.useMemo<
+    Array<{ kind: 'local'; entry: FontDisplayEntry } | { kind: 'google'; item: GoogleFontItem }>
+  >(
+    () => [
+      ...entries.map((entry) => ({ kind: 'local' as const, entry })),
+      ...favoriteGoogleItems.map((item) => ({ kind: 'google' as const, item })),
+    ],
+    [entries, favoriteGoogleItems]
+  );
+
   const rowVirtualizer = useVirtualizer({
-    count: entries.length,
+    count: listItems.length,
     getScrollElement: () => containerRef.current,
     estimateSize: () => rowHeight,
     overscan: 8,
@@ -204,23 +242,30 @@ export function FontList({ fonts }: { fonts: FontItem[] }) {
   }, [rowHeight, rowVirtualizer]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (entries.length === 0) return;
-    const currentIdx = selectedFont
-      ? entries.findIndex((item) => item.variants.some((v) => v.id === selectedFont.id))
-      : -1;
+    if (listItems.length === 0) return;
+    const currentIdx = listItems.findIndex((row) =>
+      row.kind === 'local'
+        ? selectedFont !== null && row.entry.variants.some((v) => v.id === selectedFont.id)
+        : selectedGoogleFont?.family === row.item.family
+    );
     let nextIdx = currentIdx;
-    if (e.key === 'ArrowDown') nextIdx = Math.min(entries.length - 1, currentIdx + 1);
+    if (e.key === 'ArrowDown') nextIdx = Math.min(listItems.length - 1, currentIdx + 1);
     else if (e.key === 'ArrowUp') nextIdx = Math.max(0, currentIdx - 1);
     else return;
 
-    if (nextIdx !== currentIdx && entries[nextIdx]) {
+    if (nextIdx !== currentIdx && listItems[nextIdx]) {
       e.preventDefault();
-      void selectFont(entries[nextIdx].representative);
+      const target = listItems[nextIdx];
+      if (target.kind === 'local') {
+        void selectFont(target.entry.representative);
+      } else {
+        void selectGoogleFont(target.item);
+      }
       rowVirtualizer.scrollToIndex(nextIdx, { align: 'auto' });
     }
   };
 
-  if (entries.length === 0) {
+  if (listItems.length === 0) {
     if (isLoading) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -247,14 +292,18 @@ export function FontList({ fonts }: { fonts: FontItem[] }) {
     >
       <div className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
         {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-          const entry = entries[virtualRow.index];
+          const row = listItems[virtualRow.index];
           return (
             <div
-              key={virtualRow.key}
+              key={row.kind === 'local' ? row.entry.key : `gf-${row.item.family}`}
               className="absolute left-0 top-0 w-full"
               style={{ transform: `translateY(${virtualRow.start}px)` }}
             >
-              <FontListRow entry={entry} rowHeight={rowHeight} />
+              {row.kind === 'local' ? (
+                <FontListRow entry={row.entry} rowHeight={rowHeight} />
+              ) : (
+                <GoogleFontListRow item={row.item} rowHeight={rowHeight} />
+              )}
             </div>
           );
         })}

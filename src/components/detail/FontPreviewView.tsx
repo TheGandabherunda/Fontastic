@@ -302,7 +302,7 @@ export function FontPreviewView() {
   ]);
 
   React.useEffect(() => {
-    if (selectedGoogleFont && !googleFontsOffline && !selectedGoogleFont.isCached) {
+    if (selectedGoogleFont && !googleFontsOffline && !selectedGoogleFont.isActive) {
       ensureGoogleFontStylesheet(selectedGoogleFont.family, selectedGoogleFont.variants);
     }
   }, [selectedGoogleFont, googleFontsOffline]);
@@ -705,14 +705,15 @@ export function FontPreviewView() {
           } as React.CSSProperties
         }
       >
-        {selectedGoogleFont && !selectedGoogleFont.isCached && googleFontsOffline && (
+        {selectedGoogleFont && !selectedGoogleFont.isActive && googleFontsOffline && (
           <div
             className="mx-auto mb-6 flex w-full items-center gap-2 rounded-xl bg-amber-500/15 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300"
             style={{ maxWidth: `${previewMaxWidth}px` }}
           >
             <WifiOff className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Offline mode: download &amp; cache "{selectedGoogleFont.family}" to render it offline.
+              Offline mode: activate &quot;{selectedGoogleFont.family}&quot; while online to render
+              it offline.
             </span>
           </div>
         )}

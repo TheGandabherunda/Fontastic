@@ -108,6 +108,9 @@ const api: FontasticAPI = {
     list: (refresh = false) => ipcRenderer.invoke('google-fonts:list', refresh),
     download: (family: string) => ipcRenderer.invoke('google-fonts:download', family),
     removeCache: (family: string) => ipcRenderer.invoke('google-fonts:remove-cache', family),
+    listFavorites: () => ipcRenderer.invoke('google-fonts:list-favorites'),
+    toggleFavorite: (family: string, add: boolean) =>
+      ipcRenderer.invoke('google-fonts:toggle-favorite', { family, add }),
   },
   on: {
     scanProgress: (cb: (ev: ScanProgressEvent) => void) => subscribe('scan:progress', cb),

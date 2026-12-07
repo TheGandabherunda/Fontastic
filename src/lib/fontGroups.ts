@@ -1,4 +1,4 @@
-import type { FontItem } from '@shared/types';
+import type { FontFilters, FontItem, GoogleFontItem } from '@shared/types';
 
 export interface FontDisplayEntry {
   key: string;
@@ -6,6 +6,56 @@ export interface FontDisplayEntry {
   representative: FontItem;
   variants: FontItem[];
   isGroupedSet: boolean;
+}
+
+/**
+ * Filters favorited inactive Google Fonts so they appear seamlessly in Favorites without caching files.
+ */
+export function filterFavoriteGoogleItems(
+  googleFonts: GoogleFontItem[],
+  favoriteGoogleFamilies: string[],
+  localFonts: FontItem[],
+  filters: Pick<
+    FontFilters,
+    | 'search'
+    | 'category'
+    | 'style'
+    | 'weight'
+    | 'width'
+    | 'italic'
+    | 'variable'
+    | 'language'
+    | 'foundry'
+  >
+): GoogleFontItem[] {
+  if (favoriteGoogleFamilies.length === 0) return [];
+  if (
+    filters.style ||
+    filters.weight !== null ||
+    filters.width !== null ||
+    filters.italic !== null ||
+    filters.variable !== null ||
+    filters.language ||
+    filters.foundry
+  ) {
+    return [];
+  }
+  const favSet = new Set(favoriteGoogleFamilies);
+  const existingFamilies = new Set(
+    localFonts.map((f) => (f.google_family || f.family).toLowerCase())
+  );
+  const q = filters.search.trim().toLowerCase();
+  const catFilter = filters.category.trim().toLowerCase();
+
+  return googleFonts.filter((g) => {
+    if (!favSet.has(g.family)) return false;
+    if (existingFamilies.has(g.family.toLowerCase())) return false;
+    if (catFilter && !g.category.replace(/-/g, ' ').includes(catFilter)) return false;
+    if (q && !g.family.toLowerCase().includes(q) && !g.designer.toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 function pickRepresentativeFont(sortedVariants: FontItem[]): FontItem {

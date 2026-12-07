@@ -9,6 +9,7 @@ import {
 } from './activation';
 import { closeDb, getDb, getSettings, runMigrations } from './db';
 import { backfillFontCategoriesAsync } from './fonts';
+import { pruneInactiveGoogleFontsCache } from './googleCache';
 import { getGoogleFontsCacheDir } from './googleFonts';
 import { registerIpcHandlers } from './ipc';
 import { initLogger, logError, logInfo, logWarn } from './logger';
@@ -22,6 +23,8 @@ if (process.env.FONTASTIC_USER_DATA_DIR) {
 } else if (!app.isPackaged) {
   app.setPath('userData', path.join(app.getPath('appData'), 'Fontastic-Dev'));
 }
+
+process.env.FONTASTIC_APP_VERSION = app.getVersion();
 
 initLogger();
 
@@ -306,10 +309,16 @@ if (gotTheLock) {
                   win.webContents.send('activation:progress', ev);
                 }
               },
+            }).finally(() => {
+              if (!isQuitting) {
+                pruneInactiveGoogleFontsCache(getDb());
+              }
             });
           }
         }, 300);
       });
+    } else {
+      pruneInactiveGoogleFontsCache(db);
     }
     refreshWindowsInstalledFlags();
     setTimeout(() => {

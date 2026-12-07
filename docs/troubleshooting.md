@@ -11,7 +11,7 @@
 
 ## Google Fonts cannot download
 - Verify your internet connection and firewall access to `fonts.google.com` and `fonts.gstatic.com`.
-- Any Google Fonts you previously downloaded remain available offline under the **Cached offline only** filter.
+- Inactive Google Fonts are not kept cached on disk by default; enable **Keep deactivated Google Fonts cached** in **Settings** if you want deactivated families preserved locally for faster reactivation.
 
 ## Reporting a Bug
 1. Open **Help** -> **Copy Diagnostics** (or click **Copy Diagnostics** in **Settings**).

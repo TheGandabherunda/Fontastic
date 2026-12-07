@@ -281,6 +281,22 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
     }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_fonts_category ON fonts(category)`);
   },
+  // v6: Lightweight Google Font family favorites (without downloading font files)
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS google_favorites (
+        family TEXT PRIMARY KEY,
+        added_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+    db.exec(`
+      INSERT OR IGNORE INTO google_favorites (family)
+      SELECT DISTINCT COALESCE(f.google_family, f.family)
+      FROM favorites fav
+      INNER JOIN fonts f ON f.id = fav.font_id
+      WHERE f.is_google_font = 1;
+    `);
+  },
 ];
 
 export function runMigrations(customPath?: string): number {
@@ -329,6 +345,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   onboardingCompleted: false,
   checkUpdatesOnStartup: false,
   showVariantsSeparately: false,
+  keepGoogleFontsCachedAfterDeactivate: false,
 };
 
 export function getSettings(db: Database.Database): AppSettings {
@@ -354,6 +371,9 @@ export function getSettings(db: Database.Database): AppSettings {
     showVariantsSeparately: map.has('showVariantsSeparately')
       ? map.get('showVariantsSeparately') === 'true'
       : DEFAULT_SETTINGS.showVariantsSeparately,
+    keepGoogleFontsCachedAfterDeactivate: map.has('keepGoogleFontsCachedAfterDeactivate')
+      ? map.get('keepGoogleFontsCachedAfterDeactivate') === 'true'
+      : DEFAULT_SETTINGS.keepGoogleFontsCachedAfterDeactivate,
   };
 }
 
@@ -378,7 +398,10 @@ export function buildFontQuery(
   options: { countOnly?: boolean } = {}
 ): { sql: string; params: unknown[] } {
   const joins: string[] = [];
-  const conditions: string[] = ['f.is_corrupt = 0'];
+  const conditions: string[] = [
+    'f.is_corrupt = 0',
+    '(f.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state act_g WHERE act_g.font_id = f.id))',
+  ];
   const params: unknown[] = [];
 
   if (filters.collectionId != null) {

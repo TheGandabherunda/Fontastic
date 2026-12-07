@@ -64,6 +64,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          COMMIT_SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           INPUT_BUMP: ${{ inputs.bump }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_DRAFT: ${{ inputs.draft }}
@@ -78,8 +80,15 @@ jobs:
             else
               PRERELEASE="false"
             fi
-            TARGET_BRANCH=""
-            SYNC_REPO="false"
+            BASE_BRANCH="${DEFAULT_BRANCH:-main}"
+            if git show-ref --verify --quiet "refs/remotes/origin/$BASE_BRANCH" && \
+               git merge-base --is-ancestor "$COMMIT_SHA" "origin/$BASE_BRANCH" 2>/dev/null; then
+              TARGET_BRANCH="$BASE_BRANCH"
+              SYNC_REPO="true"
+            else
+              TARGET_BRANCH=""
+              SYNC_REPO="false"
+            fi
           else
             RESOLVED=$(node scripts/release-version.js resolve)
             TAG=$(node -e "const r=JSON.parse(process.argv[1]);process.stdout.write(r.tag)" "$RESOLVED")
@@ -157,7 +166,9 @@ jobs:
         shell: bash
         env:
           APP_VERSION: ${{ needs.prepare.outputs.app_version }}
-        run: npm version "$APP_VERSION" --no-git-tag-version --allow-same-version
+        run: |
+          npm version "$APP_VERSION" --no-git-tag-version --allow-same-version
+          node -e "console.log('Release build version:', require('./package.json').version)"
 
       - name: Run lint, format, and typecheck
         run: |
@@ -182,20 +193,74 @@ jobs:
       - name: Package ${{ matrix.platform }} release artifacts
         shell: bash
         env:
+          PLATFORM: ${{ matrix.platform }}
           DIST_SCRIPT: ${{ matrix.dist_script }}
+          SECRET_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          SECRET_WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          SECRET_AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SECRET_AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          SECRET_AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          SECRET_AZURE_CODESIGN_ENDPOINT: ${{ secrets.AZURE_CODESIGN_ENDPOINT }}
+          SECRET_AZURE_CODESIGN_ACCOUNT: ${{ secrets.AZURE_CODESIGN_ACCOUNT }}
+          SECRET_AZURE_CODESIGN_PROFILE: ${{ secrets.AZURE_CODESIGN_PROFILE }}
+          SECRET_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          SECRET_MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           SECRET_CSC_LINK: ${{ secrets.CSC_LINK }}
           SECRET_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SECRET_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          SECRET_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          SECRET_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          if [ -n "$SECRET_CSC_LINK" ]; then
-            export CSC_LINK="$SECRET_CSC_LINK"
-            export CSC_KEY_PASSWORD="$SECRET_CSC_KEY_PASSWORD"
-            export CSC_IDENTITY_AUTO_DISCOVERY="true"
-          else
-            unset CSC_LINK
-            unset CSC_KEY_PASSWORD
-            export CSC_IDENTITY_AUTO_DISCOVERY="false"
+          EXTRA_ARGS=()
+          unset CSC_LINK CSC_KEY_PASSWORD WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
+          export CSC_IDENTITY_AUTO_DISCOVERY="false"
+
+          if [ "$PLATFORM" = "windows" ]; then
+            if [ -n "$SECRET_AZURE_TENANT_ID" ] && [ -n "$SECRET_AZURE_CLIENT_ID" ] && \
+               [ -n "$SECRET_AZURE_CLIENT_SECRET" ] && [ -n "$SECRET_AZURE_CODESIGN_ENDPOINT" ] && \
+               [ -n "$SECRET_AZURE_CODESIGN_ACCOUNT" ] && [ -n "$SECRET_AZURE_CODESIGN_PROFILE" ]; then
+              export AZURE_TENANT_ID="$SECRET_AZURE_TENANT_ID"
+              export AZURE_CLIENT_ID="$SECRET_AZURE_CLIENT_ID"
+              export AZURE_CLIENT_SECRET="$SECRET_AZURE_CLIENT_SECRET"
+              export CSC_IDENTITY_AUTO_DISCOVERY="true"
+              EXTRA_ARGS+=(
+                "-c.win.azureSignOptions.endpoint=$SECRET_AZURE_CODESIGN_ENDPOINT"
+                "-c.win.azureSignOptions.codeSigningAccountName=$SECRET_AZURE_CODESIGN_ACCOUNT"
+                "-c.win.azureSignOptions.certificateProfileName=$SECRET_AZURE_CODESIGN_PROFILE"
+              )
+            elif [ -n "$SECRET_WIN_CSC_LINK" ]; then
+              export WIN_CSC_LINK="$SECRET_WIN_CSC_LINK"
+              export WIN_CSC_KEY_PASSWORD="$SECRET_WIN_CSC_KEY_PASSWORD"
+              export CSC_IDENTITY_AUTO_DISCOVERY="true"
+            fi
+          elif [ "$PLATFORM" = "macos" ]; then
+            MAC_CERT="${SECRET_MAC_CSC_LINK:-$SECRET_CSC_LINK}"
+            MAC_PASS="${SECRET_MAC_CSC_KEY_PASSWORD:-$SECRET_CSC_KEY_PASSWORD}"
+            if [ -n "$MAC_CERT" ]; then
+              export CSC_LINK="$MAC_CERT"
+              export CSC_KEY_PASSWORD="$MAC_PASS"
+              export CSC_IDENTITY_AUTO_DISCOVERY="true"
+              EXTRA_ARGS+=("-c.mac.hardenedRuntime=true")
+              if [ -n "$SECRET_APPLE_ID" ] && [ -n "$SECRET_APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$SECRET_APPLE_TEAM_ID" ]; then
+                export APPLE_ID="$SECRET_APPLE_ID"
+                export APPLE_APP_SPECIFIC_PASSWORD="$SECRET_APPLE_APP_SPECIFIC_PASSWORD"
+                export APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"
+              elif [ -n "$SECRET_APPLE_API_KEY" ] && [ -n "$SECRET_APPLE_API_KEY_ID" ] && [ -n "$SECRET_APPLE_API_ISSUER" ]; then
+                export APPLE_API_KEY="$SECRET_APPLE_API_KEY"
+                export APPLE_API_KEY_ID="$SECRET_APPLE_API_KEY_ID"
+                export APPLE_API_ISSUER="$SECRET_APPLE_API_ISSUER"
+              fi
+            fi
           fi
-          npm run "$DIST_SCRIPT" -- --publish never
+
+          if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
+            npm run "$DIST_SCRIPT" -- --publish never "${EXTRA_ARGS[@]}"
+          else
+            npm run "$DIST_SCRIPT" -- --publish never
+          fi
 
       - name: Collect release files
         shell: bash
@@ -262,10 +327,9 @@ jobs:
             git push origin "HEAD:$TARGET_BRANCH"
           fi
 
-          TAG_TARGET=$(git rev-parse HEAD)
-          echo "TAG_TARGET=$TAG_TARGET" >> "$GITHUB_ENV"
-
           if ! git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            TAG_TARGET=$(git rev-parse HEAD)
+            echo "TAG_TARGET=$TAG_TARGET" >> "$GITHUB_ENV"
             git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
             git push origin "refs/tags/$RELEASE_TAG"
           fi
@@ -289,13 +353,19 @@ jobs:
             FLAGS+=(--prerelease)
           fi
 
-          RESOLVED_TARGET="${TAG_TARGET:-$FALLBACK_SHA}"
+          TARGET_ARGS=()
+          if [ -n "${TAG_TARGET:-}" ]; then
+            TARGET_ARGS=(--target "$TAG_TARGET")
+          elif [ "${{ github.event_name }}" != "push" ]; then
+            TARGET_ARGS=(--target "$FALLBACK_SHA")
+          fi
+
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$DIST_DIR"/* --clobber
           else
             gh release create "$RELEASE_TAG" "$DIST_DIR"/* \
-              --target "$RESOLVED_TARGET" \
+              ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} \
               --title "Fontastic $RELEASE_TAG" \
               --generate-notes \
-              "${FLAGS[@]}"
+              ${FLAGS[@]+"${FLAGS[@]}"}
           fi

@@ -23,9 +23,16 @@ import {
 } from './activation';
 import { buildFontQuery, getDb, getSettings, updateSettings } from './db';
 import { FONT_CATEGORIES, getFontGlyphs } from './fonts';
-import { downloadGoogleFont, listGoogleFonts, removeCachedGoogleFont } from './googleFonts';
+import { pruneInactiveGoogleFontsCache } from './googleCache';
+import {
+  downloadGoogleFont,
+  listGoogleFontFavorites,
+  listGoogleFonts,
+  removeCachedGoogleFont,
+  toggleGoogleFontFavorite,
+} from './googleFonts';
 import { logError, getLogsDir, getRecentErrors, logInfo } from './logger';
-import { getOsDisplayName } from './paths';
+import { getGoogleFontsCacheDir, getOsDisplayName, normalizeFsPath } from './paths';
 import { isProductionBuild } from './runtime';
 import { runScanInWorker } from './scanRunner';
 import { getPrimarySystemFontsFolder } from './scanner';
@@ -118,15 +125,26 @@ const settingsUpdateSchema = z.object({
   onboardingCompleted: z.boolean().optional(),
   checkUpdatesOnStartup: z.boolean().optional(),
   showVariantsSeparately: z.boolean().optional(),
+  keepGoogleFontsCachedAfterDeactivate: z.boolean().optional(),
 });
 
 export function getDiagnosticsInfo(): DiagnosticsInfo {
   const db = getDb();
-  const folderCount = (
-    db.prepare(`SELECT COUNT(*) AS c FROM source_folders`).get() as { c: number }
-  ).c;
+  const googleCacheNorm = normalizeFsPath(getGoogleFontsCacheDir());
+  const folderRows = db.prepare(`SELECT path FROM source_folders`).all() as Array<{
+    path: string;
+  }>;
+  const folderCount = folderRows.filter((f) => normalizeFsPath(f.path) !== googleCacheNorm).length;
   const totalFonts = (
-    db.prepare(`SELECT COUNT(*) AS c FROM fonts WHERE is_corrupt = 0`).get() as { c: number }
+    db
+      .prepare(
+        `
+        SELECT COUNT(*) AS c FROM fonts f
+        WHERE f.is_corrupt = 0
+          AND (f.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a WHERE a.font_id = f.id))
+      `
+      )
+      .get() as { c: number }
   ).c;
   const corruptCount = (
     db.prepare(`SELECT COUNT(*) AS c FROM fonts WHERE is_corrupt = 1`).get() as { c: number }
@@ -134,10 +152,19 @@ export function getDiagnosticsInfo(): DiagnosticsInfo {
   const activatedCount = (
     db.prepare(`SELECT COUNT(*) AS c FROM activation_state`).get() as { c: number }
   ).c;
-  const favoriteCount = (db.prepare(`SELECT COUNT(*) AS c FROM favorites`).get() as { c: number })
-    .c;
-  const googleFontsCachedCount = (
-    db.prepare(`SELECT COUNT(*) AS c FROM fonts WHERE is_google_font = 1`).get() as { c: number }
+  const localFavCount = (
+    db
+      .prepare(
+        `
+        SELECT COUNT(*) AS c FROM favorites fav
+        INNER JOIN fonts f ON f.id = fav.font_id
+        WHERE f.is_corrupt = 0 AND f.is_google_font = 0
+      `
+      )
+      .get() as { c: number }
+  ).c;
+  const googleFavCount = (
+    db.prepare(`SELECT COUNT(*) AS c FROM google_favorites`).get() as { c: number }
   ).c;
 
   return {
@@ -149,9 +176,8 @@ export function getDiagnosticsInfo(): DiagnosticsInfo {
     folderCount,
     totalFonts,
     activatedCount,
-    favoriteCount,
+    favoriteCount: localFavCount + googleFavCount,
     corruptCount,
-    googleFontsCachedCount,
     logsDir: getLogsDir(),
     recentErrors: getRecentErrors().slice(0, 15),
   };
@@ -163,7 +189,7 @@ export function formatDiagnosticsText(info: DiagnosticsInfo): string {
     `OS: ${info.osVersion} (${info.arch})`,
     `Electron: ${info.electronVersion} | Node: ${info.nodeVersion}`,
     `Folders: ${info.folderCount} | Fonts: ${info.totalFonts} | Corrupt: ${info.corruptCount}`,
-    `Activated: ${info.activatedCount} | Favorites: ${info.favoriteCount} | Google Cached: ${info.googleFontsCachedCount}`,
+    `Activated: ${info.activatedCount} | Favorites: ${info.favoriteCount}`,
     `Logs Dir: ${info.logsDir}`,
     '',
     'Recent Errors:',
@@ -283,14 +309,20 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   ipcMain.handle('settings:get-all', async () => getSettings(db));
   ipcMain.handle('settings:update', async (_, payload: unknown) => {
     const validated = settingsUpdateSchema.parse(payload);
-    return updateSettings(db, validated);
+    const updated = updateSettings(db, validated);
+    if (validated.keepGoogleFontsCachedAfterDeactivate === false) {
+      pruneInactiveGoogleFontsCache(db, { force: true });
+    }
+    return updated;
   });
 
   // Folders
   ipcMain.handle('folders:list', async () => {
-    return db
+    const googleCacheNorm = normalizeFsPath(getGoogleFontsCacheDir());
+    const all = db
       .prepare(`SELECT * FROM source_folders ORDER BY is_system DESC, path ASC`)
       .all() as SourceFolder[];
+    return all.filter((f) => normalizeFsPath(f.path) !== googleCacheNorm);
   });
 
   ipcMain.handle('folders:pick', async () => {
@@ -443,7 +475,12 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     let totalCount = 0;
 
     const stmt = db.prepare(
-      `SELECT category, subfamily, weight, width, foundry, languages FROM fonts WHERE is_corrupt = 0`
+      `
+      SELECT category, subfamily, weight, width, foundry, languages
+      FROM fonts f
+      WHERE f.is_corrupt = 0
+        AND (f.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a WHERE a.font_id = f.id))
+    `
     );
     for (const row of stmt.iterate() as IterableIterator<{
       category: string | null;
@@ -476,10 +513,15 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       db
         .prepare(
           `
-          SELECT COUNT(*) AS c FROM fonts
-          WHERE is_corrupt = 0 AND content_hash IN (
-            SELECT content_hash FROM fonts WHERE is_corrupt = 0 GROUP BY content_hash HAVING COUNT(*) > 1
-          )
+          SELECT COUNT(*) AS c FROM fonts f
+          WHERE f.is_corrupt = 0
+            AND (f.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a WHERE a.font_id = f.id))
+            AND f.content_hash IN (
+              SELECT f2.content_hash FROM fonts f2
+              WHERE f2.is_corrupt = 0
+                AND (f2.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a2 WHERE a2.font_id = f2.id))
+              GROUP BY f2.content_hash HAVING COUNT(*) > 1
+            )
         `
         )
         .get() as { c: number }
@@ -514,11 +556,13 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       .prepare(
         `
         SELECT * FROM fonts
-        WHERE is_corrupt = 0 AND family = ?
+        WHERE is_corrupt = 0
+          AND (family = ? OR google_family = ?)
+          AND (is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a WHERE a.font_id = fonts.id))
         ORDER BY weight ASC, italic ASC, subfamily ASC
       `
       )
-      .all(parsedFamily) as FontItem[];
+      .all(parsedFamily, parsedFamily) as FontItem[];
   });
 
   ipcMain.handle('fonts:get-glyphs', async (_, payload: unknown) => {
@@ -547,16 +591,18 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     const rows = db
       .prepare(
         `
-        SELECT * FROM fonts
-        WHERE is_corrupt = 0
-          AND content_hash IN (
-            SELECT content_hash
-            FROM fonts
-            WHERE is_corrupt = 0
-            GROUP BY content_hash
+        SELECT * FROM fonts f
+        WHERE f.is_corrupt = 0
+          AND (f.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a WHERE a.font_id = f.id))
+          AND f.content_hash IN (
+            SELECT f2.content_hash
+            FROM fonts f2
+            WHERE f2.is_corrupt = 0
+              AND (f2.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a2 WHERE a2.font_id = f2.id))
+            GROUP BY f2.content_hash
             HAVING COUNT(*) > 1
           )
-        ORDER BY family COLLATE NOCASE, subfamily COLLATE NOCASE
+        ORDER BY f.family COLLATE NOCASE, f.subfamily COLLATE NOCASE
       `
       )
       .all() as FontItem[];
@@ -600,6 +646,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
         SELECT f.* FROM fonts f
         INNER JOIN favorites fav ON fav.font_id = f.id
         WHERE f.is_corrupt = 0
+          AND (f.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a WHERE a.font_id = f.id))
         ORDER BY f.family COLLATE NOCASE, f.subfamily COLLATE NOCASE
       `
       )
@@ -617,6 +664,14 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       db.prepare(`INSERT OR IGNORE INTO favorites (font_id) VALUES (?)`).run(fontId);
     } else {
       db.prepare(`DELETE FROM favorites WHERE font_id = ?`).run(fontId);
+    }
+    const fontRow = db
+      .prepare(
+        `SELECT is_google_font, COALESCE(google_family, family) AS gfam FROM fonts WHERE id = ?`
+      )
+      .get(fontId) as { is_google_font: number; gfam: string } | undefined;
+    if (fontRow?.is_google_font === 1) {
+      toggleGoogleFontFavorite(fontRow.gfam, add);
     }
     return { success: true };
   });
@@ -648,7 +703,9 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       .object({ family: z.string().min(1), active: z.boolean() })
       .parse(payload);
     const ids = (
-      db.prepare(`SELECT id FROM fonts WHERE family = ? AND is_corrupt = 0`).all(family) as Array<{
+      db
+        .prepare(`SELECT id FROM fonts WHERE (family = ? OR google_family = ?) AND is_corrupt = 0`)
+        .all(family, family) as Array<{
         id: number;
       }>
     ).map((r) => r.id);
@@ -887,5 +944,19 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   ipcMain.handle('google-fonts:remove-cache', async (_, family: unknown) => {
     const parsedFamily = z.string().min(1).parse(family);
     return { success: removeCachedGoogleFont(parsedFamily) };
+  });
+
+  ipcMain.handle('google-fonts:list-favorites', async () => {
+    return listGoogleFontFavorites();
+  });
+
+  ipcMain.handle('google-fonts:toggle-favorite', async (_, payload: unknown) => {
+    const { family, add } = z
+      .object({
+        family: z.string().min(1),
+        add: z.boolean(),
+      })
+      .parse(payload);
+    return { success: toggleGoogleFontFavorite(family, add) };
   });
 }

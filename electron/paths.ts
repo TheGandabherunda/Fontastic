@@ -28,6 +28,17 @@ export function getDefaultLogsDir(platform = process.platform): string {
   return path.join(getAppDataDir(platform), 'logs');
 }
 
+export function getGoogleFontsCacheDir(): string {
+  if (process.env.FONTASTIC_GOOGLE_CACHE_DIR) {
+    return process.env.FONTASTIC_GOOGLE_CACHE_DIR;
+  }
+  return path.join(getAppDataDir(), 'google-fonts-cache');
+}
+
+export function sanitizeGoogleFolderName(name: string): string {
+  return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+}
+
 /**
  * Normalizes a filesystem path for prefix comparisons according to OS case rules.
  */

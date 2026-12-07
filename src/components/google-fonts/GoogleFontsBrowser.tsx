@@ -1,154 +1,40 @@
 import React from 'react';
-import { Check, Download, Globe, Power, RefreshCw, Search, Trash2, WifiOff } from 'lucide-react';
+import { Globe, RefreshCw, Search, WifiOff } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import type { GoogleFontItem } from '@shared/types';
+import { GoogleFontListRow } from '@/components/google-fonts/GoogleFontListRow';
 import { CustomDropdown } from '@/components/ui/custom-dropdown';
 import { LogoSpinner } from '@/components/ui/Logo';
-import { ensureGoogleFontStylesheet } from '@/lib/fontPreview';
-import { cn } from '@/lib/utils';
 import { useShallow } from 'zustand/react/shallow';
 import { useFontStore } from '@/stores/fontStore';
 
-const GoogleFontCard = React.memo(function GoogleFontCard({ item }: { item: GoogleFontItem }) {
-  const sampleText = useFontStore((s) => s.sampleText);
-  const googleFontsOffline = useFontStore((s) => s.googleFontsOffline);
-  const isDownloading = useFontStore((s) => s.downloadingGoogleFamily === item.family);
-  const isSelected = useFontStore((s) => s.selectedGoogleFont?.family === item.family);
-  const isActivated = useFontStore((s) =>
-    item.cachedFontIds.some((id) => s.activatedFonts.includes(id))
-  );
-  const { downloadGoogleFont, removeGoogleFontCache, activateFamily, selectGoogleFont } =
-    useFontStore(
-      useShallow((s) => ({
-        downloadGoogleFont: s.downloadGoogleFont,
-        removeGoogleFontCache: s.removeGoogleFontCache,
-        activateFamily: s.activateFamily,
-        selectGoogleFont: s.selectGoogleFont,
-      }))
-    );
-
-  React.useEffect(() => {
-    if (!googleFontsOffline && !item.isCached) {
-      ensureGoogleFontStylesheet(item.family);
-    }
-  }, [item.family, item.isCached, googleFontsOffline]);
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => void selectGoogleFont(item)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          void selectGoogleFont(item);
-        }
-      }}
-      className={cn(
-        'flex flex-col justify-between rounded-2xl p-4 transition-colors cursor-pointer select-none outline-none',
-        isSelected ? 'bg-accent' : 'bg-card hover:bg-accent/55'
-      )}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-sm font-semibold">{item.family}</h3>
-            {item.axes.length > 0 && (
-              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-bold text-foreground">
-                VAR
-              </span>
-            )}
-          </div>
-          <p className="truncate text-[11px] text-muted-foreground">
-            {item.category} · {item.variants.length} styles · {item.license}
-          </p>
-        </div>
-        {item.isCached && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-foreground">
-            <Check className="h-3 w-3" />
-            Cached
-          </span>
-        )}
-      </div>
-
-      <div
-        className="my-3 truncate rounded-lg bg-muted/40 px-3 py-3 text-xl text-foreground"
-        style={{ fontFamily: `"${item.family}", sans-serif` }}
-      >
-        {sampleText || item.family}
-      </div>
-
-      <div className="flex items-center justify-between gap-2 pt-1">
-        <span className="truncate text-[11px] text-muted-foreground">
-          {item.designer || 'Google Fonts'}
-        </span>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {item.isCached ? (
-            <>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void activateFamily(item.family, !isActivated);
-                }}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
-                  isActivated
-                    ? 'bg-foreground text-background hover:opacity-90'
-                    : 'bg-primary text-primary-foreground hover:opacity-90'
-                )}
-              >
-                <Power className="h-3 w-3" />
-                <span>{isActivated ? 'Active' : 'Activate'}</span>
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void removeGoogleFontCache(item.family);
-                }}
-                className="rounded-lg bg-muted p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                title="Remove cached files"
-                aria-label="Remove cached font"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                void downloadGoogleFont(item.family);
-              }}
-              disabled={isDownloading}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
-            >
-              {isDownloading ? (
-                <LogoSpinner className="h-3.5 w-3.5" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              <span>{isDownloading ? 'Downloading...' : 'Download & Cache'}</span>
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-});
-
 export function GoogleFontsBrowser() {
-  const { googleFonts, googleFontsOffline, googleFontsLoading, loadGoogleFonts } = useFontStore(
+  const {
+    googleFonts,
+    googleFontsOffline,
+    googleFontsLoading,
+    activatedFonts,
+    fontSize,
+    selectedGoogleFont,
+    selectedFont,
+    loadGoogleFonts,
+    selectGoogleFont,
+  } = useFontStore(
     useShallow((s) => ({
       googleFonts: s.googleFonts,
       googleFontsOffline: s.googleFontsOffline,
       googleFontsLoading: s.googleFontsLoading,
+      activatedFonts: s.activatedFonts,
+      fontSize: s.fontSize,
+      selectedGoogleFont: s.selectedGoogleFont,
+      selectedFont: s.selectedFont,
       loadGoogleFonts: s.loadGoogleFonts,
+      selectGoogleFont: s.selectGoogleFont,
     }))
   );
   const [search, setSearch] = React.useState('');
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [category, setCategory] = React.useState('all');
-  const [cachedOnly, setCachedOnly] = React.useState(false);
+  const [activeOnly, setActiveOnly] = React.useState(false);
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 120);
@@ -156,44 +42,55 @@ export function GoogleFontsBrowser() {
   }, [search]);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const [columns, setColumns] = React.useState(2);
-
-  React.useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const updateCols = () => {
-      const w = el.clientWidth - 32;
-      setColumns(Math.max(1, Math.floor((w + 12) / 340)));
-    };
-    updateCols();
-    const ro = new ResizeObserver(updateCols);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const rowHeight = Math.max(68, Math.round(fontSize * 1.35 + 24));
 
   const filtered = React.useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
+    const activeSet = new Set(activatedFonts);
     return googleFonts.filter((g) => {
-      if (cachedOnly && !g.isCached) return false;
+      if (activeOnly && !g.isActive && !g.activeFontIds.some((id) => activeSet.has(id))) {
+        return false;
+      }
       if (category !== 'all' && g.category !== category) return false;
       if (q && !g.family.toLowerCase().includes(q) && !g.designer.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [googleFonts, debouncedSearch, category, cachedOnly]);
+  }, [googleFonts, debouncedSearch, category, activeOnly, activatedFonts]);
 
-  const rowCount = Math.ceil(filtered.length / columns);
-  const virtualizer = useVirtualizer({
-    count: rowCount,
+  const rowVirtualizer = useVirtualizer({
+    count: filtered.length,
     getScrollElement: () => containerRef.current,
-    estimateSize: () => 182,
-    overscan: 3,
+    estimateSize: () => rowHeight,
+    overscan: 8,
   });
+
+  React.useEffect(() => {
+    rowVirtualizer.measure();
+  }, [rowHeight, rowVirtualizer]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (filtered.length === 0) return;
+    const selectedFamily = selectedGoogleFont?.family || selectedFont?.google_family || null;
+    const currentIdx = selectedFamily
+      ? filtered.findIndex((item) => item.family === selectedFamily)
+      : -1;
+    let nextIdx = currentIdx;
+    if (e.key === 'ArrowDown') nextIdx = Math.min(filtered.length - 1, currentIdx + 1);
+    else if (e.key === 'ArrowUp') nextIdx = Math.max(0, currentIdx - 1);
+    else return;
+
+    if (nextIdx !== currentIdx && filtered[nextIdx]) {
+      e.preventDefault();
+      void selectGoogleFont(filtered[nextIdx]);
+      rowVirtualizer.scrollToIndex(nextIdx, { align: 'auto' });
+    }
+  };
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/20 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-4 py-3">
         <div className="flex items-center gap-2 mr-2">
           <Globe className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Google Fonts</span>
@@ -233,11 +130,11 @@ export function GoogleFontsBrowser() {
         <label className="flex items-center gap-1.5 text-xs cursor-pointer px-2">
           <input
             type="checkbox"
-            checked={cachedOnly}
-            onChange={(e) => setCachedOnly(e.target.checked)}
+            checked={activeOnly}
+            onChange={(e) => setActiveOnly(e.target.checked)}
             className="accent-primary"
           />
-          <span>Cached offline only</span>
+          <span>Active only</span>
         </label>
 
         {googleFontsOffline && (
@@ -261,28 +158,37 @@ export function GoogleFontsBrowser() {
         </button>
       </div>
 
-      <div ref={containerRef} className="flex-1 overflow-y-auto p-4">
-        <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
-          {virtualizer.getVirtualItems().map((row) => {
-            const start = row.index * columns;
-            const rowItems = filtered.slice(start, start + columns);
-            return (
-              <div
-                key={row.key}
-                className="absolute left-0 top-0 grid w-full gap-3 pb-3"
-                style={{
-                  transform: `translateY(${row.start}px)`,
-                  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                }}
-              >
-                {rowItems.map((item) => (
-                  <GoogleFontCard key={item.family} item={item} />
-                ))}
-              </div>
-            );
-          })}
+      {filtered.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center p-8 text-xs text-muted-foreground">
+          {googleFontsLoading
+            ? 'Loading Google Fonts...'
+            : 'No Google Fonts match your current selection.'}
         </div>
-      </div>
+      ) : (
+        <div
+          ref={containerRef}
+          role="listbox"
+          aria-label="Google Fonts list"
+          tabIndex={0}
+          onKeyDown={handleKeyDown}
+          className="flex-1 overflow-y-auto outline-none"
+        >
+          <div className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
+            {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              const item = filtered[virtualRow.index];
+              return (
+                <div
+                  key={item.family}
+                  className="absolute left-0 top-0 w-full"
+                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                >
+                  <GoogleFontListRow item={item} rowHeight={rowHeight} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

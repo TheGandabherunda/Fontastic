@@ -171,6 +171,7 @@ export interface AppSettings {
   onboardingCompleted: boolean;
   checkUpdatesOnStartup: boolean;
   showVariantsSeparately: boolean;
+  keepGoogleFontsCachedAfterDeactivate: boolean;
 }
 
 export interface DiagnosticsInfo {
@@ -184,7 +185,6 @@ export interface DiagnosticsInfo {
   activatedCount: number;
   favoriteCount: number;
   corruptCount: number;
-  googleFontsCachedCount: number;
   logsDir: string;
   recentErrors: string[];
 }
@@ -198,8 +198,9 @@ export interface GoogleFontItem {
   designer: string;
   license: string;
   popularity: number;
-  isCached: boolean;
-  cachedFontIds: number[];
+  isActive: boolean;
+  activeFontIds: number[];
+  isFavorite: boolean;
 }
 
 export interface UpdateStatusEvent {
@@ -293,6 +294,8 @@ export interface FontasticAPI {
     list: (refresh?: boolean) => Promise<{ fonts: GoogleFontItem[]; offline: boolean }>;
     download: (family: string) => Promise<{ success: boolean; fonts: FontItem[]; error?: string }>;
     removeCache: (family: string) => Promise<{ success: boolean }>;
+    listFavorites: () => Promise<string[]>;
+    toggleFavorite: (family: string, add: boolean) => Promise<{ success: boolean }>;
   };
   on: {
     scanProgress: (cb: (event: ScanProgressEvent) => void) => () => void;

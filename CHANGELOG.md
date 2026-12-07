@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Application logo, dark/light screenshots, and installation/uninstaller documentation in `README.md`
+- Windows NSIS uninstaller prompt to choose between keeping user data or clearing all Fontastic AppData directories
+- Settings toggle **Keep deactivated Google Fonts cached** (off by default so inactive Google Fonts are not kept cached or shown as downloaded, while Google Font favorites work without downloading files)
+
+### Changed
+- Converted the Google Fonts browser to a virtualized list view matching the local font library
+- Replaced Google Fonts download actions with one-click Activate, Deactivate & Uninstall, and Favorite controls
+- Read the runtime application version dynamically in Google Fonts HTTP `User-Agent` headers
+- Improved `.github/workflows/release.yml` to support platform-specific Windows/macOS code-signing secrets and sync version updates back to the default branch on tag pushes
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

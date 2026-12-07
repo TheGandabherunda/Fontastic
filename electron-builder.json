@@ -33,6 +33,7 @@
     "artifactName": "${productName}-${version}-win-${arch}.${ext}"
   },
   "nsis": {
+    "include": "scripts/installer.nsh",
     "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
     "oneClick": false,
     "perMachine": false,

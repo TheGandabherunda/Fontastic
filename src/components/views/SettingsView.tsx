@@ -169,6 +169,14 @@ export function SettingsView() {
               checked={settings.showVariantsSeparately}
               onCheckedChange={(v) => void updateSettings({ showVariantsSeparately: v })}
             />
+            <SettingRow
+              label="Keep deactivated Google Fonts cached"
+              description="Keep downloaded Google Font files on disk after deactivation for faster offline reactivation. Off by default: deactivating removes cached files."
+              checked={settings.keepGoogleFontsCachedAfterDeactivate}
+              onCheckedChange={(v) =>
+                void updateSettings({ keepGoogleFontsCachedAfterDeactivate: v })
+              }
+            />
           </div>
         </section>
 
