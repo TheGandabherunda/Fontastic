@@ -464,10 +464,11 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
         return m ? parseFloat(m[1]) : 0;
       });
     await page.mouse.move(gBox!.x + gBox!.width / 2, gBox!.y + gBox!.height / 2);
-    await page.mouse.wheel(0, 600);
+    await page.mouse.wheel(0, 360);
+    await page.waitForTimeout(250);
     await expect.poll(readLogoAngle, { timeout: 3000 }).toBeGreaterThan(20);
     const angleAfterDown = await readLogoAngle();
-    await page.mouse.wheel(0, -600);
+    await page.mouse.wheel(0, -360);
     await expect.poll(readLogoAngle, { timeout: 3000 }).toBeLessThan(angleAfterDown);
     await page.getByText('Inter').first().click();
     await expect(backBtn).toBeVisible();
