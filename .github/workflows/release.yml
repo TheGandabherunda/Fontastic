@@ -180,11 +180,22 @@ jobs:
         run: xvfb-run --auto-servernum --server-args="-screen 0 1366x900x24" npm run test:e2e
 
       - name: Package ${{ matrix.platform }} release artifacts
+        shell: bash
         env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
-        run: npm run ${{ matrix.dist_script }} -- --publish never
+          DIST_SCRIPT: ${{ matrix.dist_script }}
+          SECRET_CSC_LINK: ${{ secrets.CSC_LINK }}
+          SECRET_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_CSC_LINK" ]; then
+            export CSC_LINK="$SECRET_CSC_LINK"
+            export CSC_KEY_PASSWORD="$SECRET_CSC_KEY_PASSWORD"
+            export CSC_IDENTITY_AUTO_DISCOVERY="true"
+          else
+            unset CSC_LINK
+            unset CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY="false"
+          fi
+          npm run "$DIST_SCRIPT" -- --publish never
 
       - name: Collect release files
         shell: bash
