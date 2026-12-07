@@ -276,7 +276,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     // Edit text inline directly inside the preview specimen canvas, then Reset everything cleanly
     const editableTitle = page.getByRole('textbox', { name: 'Editable preview title' });
     await editableTitle.click();
-    await page.keyboard.press('Control+A');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Custom Headline Edit');
     await expect(previewPane.getByText('Custom Headline Edit')).toBeVisible();
 
@@ -458,21 +458,17 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
       .first();
     const gBox = await googleScrollBox.boundingBox();
     expect(gBox).not.toBeNull();
+    const readLogoAngle = async () =>
+      await logoSpinnerEl.evaluate((el) => {
+        const m = el.style.transform.match(/rotate\(([-\d.]+)deg\)/);
+        return m ? parseFloat(m[1]) : 0;
+      });
     await page.mouse.move(gBox!.x + gBox!.width / 2, gBox!.y + gBox!.height / 2);
-    await page.mouse.wheel(0, 360);
-    await page.waitForTimeout(150);
-    const angleAfterDown = await logoSpinnerEl.evaluate((el) => {
-      const m = el.style.transform.match(/rotate\(([-\d.]+)deg\)/);
-      return m ? parseFloat(m[1]) : 0;
-    });
-    expect(angleAfterDown).toBeGreaterThan(20);
-    await page.mouse.wheel(0, -360);
-    await page.waitForTimeout(150);
-    const angleAfterUp = await logoSpinnerEl.evaluate((el) => {
-      const m = el.style.transform.match(/rotate\(([-\d.]+)deg\)/);
-      return m ? parseFloat(m[1]) : 0;
-    });
-    expect(angleAfterUp).toBeLessThan(angleAfterDown);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(readLogoAngle, { timeout: 3000 }).toBeGreaterThan(20);
+    const angleAfterDown = await readLogoAngle();
+    await page.mouse.wheel(0, -600);
+    await expect.poll(readLogoAngle, { timeout: 3000 }).toBeLessThan(angleAfterDown);
     await page.getByText('Inter').first().click();
     await expect(backBtn).toBeVisible();
     await expect(page.getByText(/Weights & Variants/i)).toBeVisible();
@@ -536,9 +532,9 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     const bulkDir = path.join(tempDir, 'bulk-fonts');
     fs.mkdirSync(bulkDir, { recursive: true });
     const fixtureBytes = fs.readFileSync(path.join(fixturesDir, 'TestFont-Regular.ttf'));
-    for (let i = 0; i < 450; i++) {
+    for (let i = 0; i < 1200; i++) {
       fs.writeFileSync(
-        path.join(bulkDir, `BulkTestFont-${String(i).padStart(3, '0')}.ttf`),
+        path.join(bulkDir, `BulkTestFont-${String(i).padStart(4, '0')}.ttf`),
         fixtureBytes
       );
     }
@@ -546,7 +542,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
       const folder = await window.electronAPI.folders.add(dirPath, false);
       return await window.electronAPI.folders.scan(folder.id, folder.path);
     }, bulkDir);
-    expect(bulkScanRes.total).toBe(450);
+    expect(bulkScanRes.total).toBe(1200);
 
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
@@ -557,7 +553,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(bulkFolderBtn).toBeVisible({ timeout: 10_000 });
     await bulkFolderBtn.click();
     await expect(page.getByTestId('footer-fonts-count')).toContainText('bulk-fonts');
-    await expect(page.getByTestId('footer-fonts-count')).toContainText('450 fonts');
+    await expect(page.getByTestId('footer-fonts-count')).toContainText('1200 fonts');
     await page
       .locator('aside')
       .getByRole('button', { name: 'More actions for bulk-fonts' })
