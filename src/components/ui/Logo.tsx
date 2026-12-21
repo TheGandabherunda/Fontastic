@@ -16,6 +16,7 @@ export function FontasticLogo({ className = 'h-5 w-5', spinning = false, ...prop
     <svg
       viewBox="0 0 100 100"
       fill="currentColor"
+      shapeRendering="geometricPrecision"
       aria-hidden="true"
       className={`${spinning ? 'animate-logo-spin ' : ''}${className}`.trim()}
       {...props}

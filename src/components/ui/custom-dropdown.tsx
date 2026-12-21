@@ -79,9 +79,9 @@ export function CustomDropdown({
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUp = spaceBelow < 240 && rect.top > spaceBelow;
     setMenuRect({
-      left: rect.left,
-      top: openUp ? rect.top - 6 : rect.bottom + 6,
-      width: rect.width,
+      left: Math.round(rect.left),
+      top: Math.round(openUp ? rect.top - 6 : rect.bottom + 6),
+      width: Math.round(rect.width),
       openUp,
     });
   }, [widthAnchorRef]);

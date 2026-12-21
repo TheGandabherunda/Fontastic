@@ -583,7 +583,7 @@ export function FontList({ fonts }: { fonts: FontItem[] }) {
                   key={`grid-row-${virtualRow.index}`}
                   className="absolute left-0 top-0 grid w-full gap-3 px-4 pt-3"
                   style={{
-                    transform: `translateY(${virtualRow.start}px)`,
+                    transform: `translateY(${Math.round(virtualRow.start)}px)`,
                     gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
                   }}
                 >
@@ -604,7 +604,7 @@ export function FontList({ fonts }: { fonts: FontItem[] }) {
                 <div
                   key={row.kind === 'local' ? row.entry.key : `gf-${row.item.family}`}
                   className="absolute left-0 top-0 w-full"
-                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  style={{ transform: `translateY(${Math.round(virtualRow.start)}px)` }}
                 >
                   {row.kind === 'local' ? (
                     <FontListRow entry={row.entry} rowHeight={rowHeight} />

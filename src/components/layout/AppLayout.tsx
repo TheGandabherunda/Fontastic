@@ -298,7 +298,7 @@ export function AppLayout() {
       {(toast || (activationProgress && !activationProgress.done)) && (
         <div
           aria-live="polite"
-          className="fixed bottom-14 left-1/2 -translate-x-1/2 z-[60] flex max-w-[calc(100vw-2rem)] flex-col items-center gap-2"
+          className="pointer-events-none fixed inset-x-0 bottom-14 z-[60] flex flex-col items-center gap-2 px-4"
         >
           <ActivationProgressBanner />
 
@@ -307,7 +307,7 @@ export function AppLayout() {
               role="status"
               aria-live="polite"
               className={cn(
-                'flex max-w-full items-center gap-2.5 rounded-full px-4 py-2 text-xs font-medium shadow-2xl',
+                'pointer-events-auto flex max-w-full items-center gap-2.5 rounded-full px-4 py-2 text-xs font-medium shadow-2xl',
                 TOAST_STYLES[toast.type].container
               )}
             >

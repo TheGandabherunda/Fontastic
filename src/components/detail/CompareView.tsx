@@ -439,117 +439,119 @@ function CompareFontPickerModal({
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs" />
-        <Dialog.Content
-          aria-label="Select fonts to compare"
-          className="fixed left-1/2 top-1/2 z-50 flex h-[min(82vh,680px)] w-[min(92vw,860px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl outline-none"
-        >
-          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5 shrink-0">
-            <div className="min-w-0">
-              <Dialog.Title className="text-base font-semibold tracking-tight">
-                Select Fonts to Compare
-              </Dialog.Title>
-              <Dialog.Description className="text-xs text-muted-foreground">
-                Pick multiple local or Google Fonts ({rows.length} available)
-              </Dialog.Description>
-            </div>
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+          <Dialog.Content
+            aria-label="Select fonts to compare"
+            className="pointer-events-auto relative flex h-[min(82vh,680px)] w-[min(92vw,860px)] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl outline-none"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5 shrink-0">
+              <div className="min-w-0">
+                <Dialog.Title className="text-base font-semibold tracking-tight">
+                  Select Fonts to Compare
+                </Dialog.Title>
+                <Dialog.Description className="text-xs text-muted-foreground">
+                  Pick multiple local or Google Fonts ({rows.length} available)
+                </Dialog.Description>
+              </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex h-8 items-center rounded-xl bg-muted px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={selectedCount === 0}
-                className="inline-flex h-8 items-center rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <span>{selectedCount > 0 ? `Compare (${selectedCount})` : 'Compare'}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5 border-b border-border bg-muted/25 px-5 py-2.5 shrink-0">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                autoFocus
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search local or Google Fonts..."
-                aria-label="Search fonts to compare"
-                className="h-8 w-full rounded-xl bg-background pl-8 pr-8 text-xs text-foreground outline-none ring-1 ring-border focus:ring-foreground/35"
-              />
-              {search && (
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setSearch('')}
-                  aria-label="Clear compare font search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  onClick={onClose}
+                  className="inline-flex h-8 items-center rounded-xl bg-muted px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  Cancel
                 </button>
+                <button
+                  type="button"
+                  onClick={handleConfirm}
+                  disabled={selectedCount === 0}
+                  className="inline-flex h-8 items-center rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <span>{selectedCount > 0 ? `Compare (${selectedCount})` : 'Compare'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 border-b border-border bg-muted/25 px-5 py-2.5 shrink-0">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search local or Google Fonts..."
+                  aria-label="Search fonts to compare"
+                  className="h-8 w-full rounded-xl bg-background pl-8 pr-8 text-xs text-foreground outline-none ring-1 ring-border focus:ring-foreground/35"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Clear compare font search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div
+              ref={scrollContainerRef}
+              role="listbox"
+              aria-label="Available fonts to compare"
+              aria-multiselectable="true"
+              className="flex-1 overflow-y-auto bg-background/40"
+            >
+              {rows.length === 0 ? (
+                <div className="flex h-48 items-center justify-center p-6 text-xs text-muted-foreground">
+                  No fonts match &ldquo;{debouncedSearch}&rdquo;.
+                </div>
+              ) : (
+                <div
+                  className="relative w-full"
+                  style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+                >
+                  {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                    const row = rows[virtualRow.index];
+                    return (
+                      <div
+                        key={row.key}
+                        className="absolute left-0 top-0 w-full"
+                        style={{ transform: `translateY(${Math.round(virtualRow.start)}px)` }}
+                      >
+                        {row.kind === 'local' ? (
+                          <PickerLocalRow
+                            entry={row.entry}
+                            rowHeight={rowHeight}
+                            previewSize={previewSize}
+                            sampleText={sampleText}
+                            alreadyPinned={row.entry.variants.some((v) => pinnedLocalSet.has(v.id))}
+                            isSelected={draftLocalSet.has(row.entry.representative.id)}
+                            onToggle={toggleDraftLocal}
+                          />
+                        ) : (
+                          <PickerGoogleRow
+                            item={row.item}
+                            rowHeight={rowHeight}
+                            previewSize={previewSize}
+                            sampleText={sampleText}
+                            googleFontsOffline={googleFontsOffline}
+                            alreadyPinned={pinnedGoogleSet.has(row.item.family)}
+                            isSelected={draftGoogleSet.has(row.item.family)}
+                            onToggle={toggleDraftGoogle}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
-          </div>
-
-          <div
-            ref={scrollContainerRef}
-            role="listbox"
-            aria-label="Available fonts to compare"
-            aria-multiselectable="true"
-            className="flex-1 overflow-y-auto bg-background/40"
-          >
-            {rows.length === 0 ? (
-              <div className="flex h-48 items-center justify-center p-6 text-xs text-muted-foreground">
-                No fonts match &ldquo;{debouncedSearch}&rdquo;.
-              </div>
-            ) : (
-              <div
-                className="relative w-full"
-                style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
-              >
-                {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                  const row = rows[virtualRow.index];
-                  return (
-                    <div
-                      key={row.key}
-                      className="absolute left-0 top-0 w-full"
-                      style={{ transform: `translateY(${virtualRow.start}px)` }}
-                    >
-                      {row.kind === 'local' ? (
-                        <PickerLocalRow
-                          entry={row.entry}
-                          rowHeight={rowHeight}
-                          previewSize={previewSize}
-                          sampleText={sampleText}
-                          alreadyPinned={row.entry.variants.some((v) => pinnedLocalSet.has(v.id))}
-                          isSelected={draftLocalSet.has(row.entry.representative.id)}
-                          onToggle={toggleDraftLocal}
-                        />
-                      ) : (
-                        <PickerGoogleRow
-                          item={row.item}
-                          rowHeight={rowHeight}
-                          previewSize={previewSize}
-                          sampleText={sampleText}
-                          googleFontsOffline={googleFontsOffline}
-                          alreadyPinned={pinnedGoogleSet.has(row.item.family)}
-                          isSelected={draftGoogleSet.has(row.item.family)}
-                          onToggle={toggleDraftGoogle}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </Dialog.Content>
+          </Dialog.Content>
+        </div>
       </Dialog.Portal>
     </Dialog.Root>
   );

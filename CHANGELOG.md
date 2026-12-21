@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Enabled Electron `high-dpi-support` and locked Chromium visual zoom limits (`1, 1`) to preserve native sharpness across HiDPI displays
+- Applied global typography antialiasing (`-webkit-font-smoothing: antialiased`, `-moz-osx-font-smoothing: grayscale`, `text-rendering: optimizeLegibility`, `font-kerning: normal`, `font-optical-sizing: auto`) and geometric SVG precision (`shape-rendering: geometricPrecision`)
+- Replaced CSS `translate(-50%, -50%)` transform centering on modals and bottom banners with flex viewport centering, rounded virtualized row/card offsets and dropdown portal coordinates to whole pixels, and removed `will-change-transform` bitmap pinning from the resting header logo
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

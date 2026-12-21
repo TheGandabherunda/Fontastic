@@ -51,53 +51,55 @@ export function PromptDialog({
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card p-5 text-card-foreground shadow-xl">
-          <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
-          {description && (
-            <Dialog.Description className="mt-1 text-xs text-muted-foreground">
-              {description}
-            </Dialog.Description>
-          )}
-          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-            <input
-              autoFocus
-              type="text"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={placeholder}
-              className="w-full rounded-xl bg-muted px-3 py-2 text-sm outline-none focus:bg-accent"
-            />
-            {showColorPicker && (
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-muted-foreground">Color</span>
-                <ColorSwatchPicker
-                  options={TAG_COLOR_TOKENS}
-                  value={color}
-                  resolvedTheme={resolvedTheme}
-                  onChange={setColor}
-                  ariaLabel="Tag color"
-                  size="sm"
-                />
-              </div>
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+          <Dialog.Content className="pointer-events-auto relative w-full max-w-sm rounded-2xl bg-card p-5 text-card-foreground shadow-xl outline-none">
+            <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
+            {description && (
+              <Dialog.Description className="mt-1 text-xs text-muted-foreground">
+                {description}
+              </Dialog.Description>
             )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl bg-muted px-3 py-1.5 text-xs font-medium hover:bg-accent"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!value.trim()}
-                className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-              >
-                {confirmLabel}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
+            <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+              <input
+                autoFocus
+                type="text"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder={placeholder}
+                className="w-full rounded-xl bg-muted px-3 py-2 text-sm outline-none focus:bg-accent"
+              />
+              {showColorPicker && (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-medium text-muted-foreground">Color</span>
+                  <ColorSwatchPicker
+                    options={TAG_COLOR_TOKENS}
+                    value={color}
+                    resolvedTheme={resolvedTheme}
+                    onChange={setColor}
+                    ariaLabel="Tag color"
+                    size="sm"
+                  />
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-xl bg-muted px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!value.trim()}
+                  className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                >
+                  {confirmLabel}
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </div>
       </Dialog.Portal>
     </Dialog.Root>
   );

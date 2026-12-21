@@ -108,7 +108,7 @@ export function TitleBar({ searchInputRef }: TitleBarProps) {
           <span
             ref={logoSpinRef}
             data-testid="header-logo-spinner"
-            className="inline-flex origin-center transition-transform duration-75 ease-out will-change-transform"
+            className="inline-flex origin-center transition-transform duration-75 ease-out"
           >
             <FontasticLogo className="h-7 w-7" />
           </span>

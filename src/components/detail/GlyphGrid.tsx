@@ -21,6 +21,7 @@ function UnencodedGlyphSvg({ glyph, className }: { glyph: GlyphInfo; className?:
     <svg
       viewBox={viewBox}
       preserveAspectRatio="xMidYMid meet"
+      shapeRendering="geometricPrecision"
       className={cn('h-5 w-5', className)}
       aria-hidden="true"
     >

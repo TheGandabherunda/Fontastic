@@ -41,8 +41,8 @@ export function TileActionsMenu({ ariaLabel, menuLabel, items }: TileActionsMenu
     const openUp = window.innerHeight - rect.bottom < estHeight && rect.top > estHeight;
     const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
     setMenuPos({
-      left,
-      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      left: Math.round(left),
+      top: Math.round(openUp ? rect.top - 4 : rect.bottom + 4),
       openUp,
     });
   }, [items.length]);

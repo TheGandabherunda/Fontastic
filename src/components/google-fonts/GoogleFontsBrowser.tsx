@@ -180,7 +180,7 @@ export function GoogleFontsBrowser() {
                 <div
                   key={item.family}
                   className="absolute left-0 top-0 w-full"
-                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  style={{ transform: `translateY(${Math.round(virtualRow.start)}px)` }}
                 >
                   <GoogleFontListRow item={item} rowHeight={rowHeight} />
                 </div>

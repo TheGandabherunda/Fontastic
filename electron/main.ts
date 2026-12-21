@@ -21,6 +21,8 @@ import { destroyTray, ensureTray } from './tray';
 import { checkForUpdates, initAutoUpdater } from './updater';
 import { startAllSavedWatchers, stopAllWatchers } from './watch';
 
+app.commandLine.appendSwitch('high-dpi-support', '1');
+
 if (process.env.FONTASTIC_USER_DATA_DIR) {
   app.setPath('userData', process.env.FONTASTIC_USER_DATA_DIR);
 } else if (!app.isPackaged) {
@@ -259,6 +261,7 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
+      void mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
       mainWindow.show();
       mainWindow.focus();
     }

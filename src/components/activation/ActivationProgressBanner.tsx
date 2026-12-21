@@ -35,7 +35,7 @@ export function ActivationProgressBanner() {
       role="status"
       aria-live="polite"
       data-testid="activation-progress-banner"
-      className="flex w-[min(420px,calc(100vw-2rem))] items-center gap-3 rounded-2xl bg-card px-4 py-2.5 text-xs shadow-xl select-none"
+      className="pointer-events-auto flex w-[min(420px,calc(100vw-2rem))] items-center gap-3 rounded-2xl bg-card px-4 py-2.5 text-xs shadow-xl select-none"
     >
       <LogoSpinner className="h-4 w-4 shrink-0 text-foreground" />
 

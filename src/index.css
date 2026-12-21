@@ -88,6 +88,14 @@
     margin: 0;
     padding: 0;
   }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-kerning: normal;
+    font-optical-sizing: auto;
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -97,6 +105,14 @@
       'calt' 1;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  svg {
+    shape-rendering: geometricPrecision;
+  }
+  img {
+    image-rendering: auto;
   }
 }
 
