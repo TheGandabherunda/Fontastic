@@ -398,15 +398,21 @@ export function FontPreviewView() {
     }
   }, [previewBlocks, selectedBlockId]);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const focusId = pendingFocusBlockIdRef.current;
     if (!focusId) return;
     const node = blockEditableRefs.current.get(focusId);
     if (node) {
       pendingFocusBlockIdRef.current = null;
-      requestAnimationFrame(() => {
-        node.focus();
-      });
+      node.focus();
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
     }
   }, [previewBlocks]);
 

@@ -328,6 +328,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await topZone.hover();
     await expect(topAddBtn).toBeVisible();
     await topAddBtn.click();
+    await expect(previewPane.locator('[data-selected="true"] [role="textbox"]')).toBeFocused();
     await page.keyboard.type('Top Inserted Paragraph');
     await expect(previewPane.getByText('Top Inserted Paragraph')).toBeVisible();
     const firstBlockText = await previewPane.locator('[data-block-id]').first().innerText();
@@ -341,6 +342,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     });
     await expect(betweenAddBtn).toBeVisible();
     await betweenAddBtn.click();
+    await expect(previewPane.locator('[data-selected="true"] [role="textbox"]')).toBeFocused();
     await page.keyboard.type('Inserted Between Headings');
     await expect(previewPane.getByText('Inserted Between Headings')).toBeVisible();
     const idsAfterBetween = await previewPane
@@ -366,6 +368,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await bottomZone.hover();
     await expect(bottomAddBtn).toBeVisible();
     await bottomAddBtn.click();
+    await expect(previewPane.locator('[data-selected="true"] [role="textbox"]')).toBeFocused();
     await page.keyboard.type('New Added Specimen Paragraph');
     await expect(previewPane.getByText('New Added Specimen Paragraph')).toBeVisible();
 

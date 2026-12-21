@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Strict SemVer update version comparison (`isNewerSemver`) so packaged updater checks never offer downgrades and clearly report when already on the latest build
+- Synchronously focus newly added Preview paragraphs immediately on insert instead of deferring focus to the next animation frame
 
 ## [0.2.1] - 2026-12-21
 
