@@ -13,6 +13,7 @@ const SECTION_LABELS: Record<string, string> = {
 
 const TAB_LABELS: Record<string, string> = {
   variants: 'Variants',
+  waterfall: 'Waterfall',
   axes: 'Variable Axes',
   features: 'OpenType Features',
   glyphs: 'Glyphs',

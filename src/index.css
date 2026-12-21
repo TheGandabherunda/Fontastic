@@ -262,7 +262,13 @@
 .preview-editable-block > div + div,
 .preview-editable-block > p + p,
 .preview-editable-block > div {
-  margin-top: var(--preview-line-padding, 0px);
+  margin-top: 0.35em;
+}
+
+.preview-editable-block[data-empty='true']::before {
+  content: attr(data-placeholder);
+  opacity: 0.42;
+  pointer-events: none;
 }
 
 .no-native-spin {

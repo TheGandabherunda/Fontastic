@@ -297,6 +297,36 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
       WHERE f.is_google_font = 1;
     `);
   },
+  // v7: SuperSearch OpenType metrics + local Font License & Seat tracker
+  (db) => {
+    const cols = db.prepare(`PRAGMA table_info(fonts)`).all() as Array<{ name: string }>;
+    const colNames = new Set(cols.map((c) => c.name));
+    if (!colNames.has('x_height_ratio')) {
+      db.exec(`ALTER TABLE fonts ADD COLUMN x_height_ratio REAL`);
+    }
+    if (!colNames.has('cap_height_ratio')) {
+      db.exec(`ALTER TABLE fonts ADD COLUMN cap_height_ratio REAL`);
+    }
+    if (!colNames.has('contrast_level')) {
+      db.exec(`ALTER TABLE fonts ADD COLUMN contrast_level TEXT`);
+    }
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_fonts_contrast ON fonts(contrast_level);
+      CREATE INDEX IF NOT EXISTS idx_fonts_xheight ON fonts(x_height_ratio);
+      CREATE INDEX IF NOT EXISTS idx_fonts_capheight ON fonts(cap_height_ratio);
+
+      CREATE TABLE IF NOT EXISTS font_licenses (
+        font_family TEXT PRIMARY KEY,
+        license_type TEXT NOT NULL DEFAULT 'Commercial',
+        seats_total INTEGER,
+        seats_used INTEGER,
+        expires_at TEXT,
+        vendor TEXT,
+        notes TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+  },
 ];
 
 export function runMigrations(customPath?: string): number {
@@ -347,6 +377,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   checkUpdatesOnStartup: false,
   showVariantsSeparately: false,
   keepGoogleFontsCachedAfterDeactivate: false,
+  minimizeToTray: false,
+  syncFilePath: '',
+  autoSyncCollections: false,
 };
 
 export function getSettings(db: Database.Database): AppSettings {
@@ -378,6 +411,13 @@ export function getSettings(db: Database.Database): AppSettings {
     keepGoogleFontsCachedAfterDeactivate: map.has('keepGoogleFontsCachedAfterDeactivate')
       ? map.get('keepGoogleFontsCachedAfterDeactivate') === 'true'
       : DEFAULT_SETTINGS.keepGoogleFontsCachedAfterDeactivate,
+    minimizeToTray: map.has('minimizeToTray')
+      ? map.get('minimizeToTray') === 'true'
+      : DEFAULT_SETTINGS.minimizeToTray,
+    syncFilePath: map.get('syncFilePath') ?? DEFAULT_SETTINGS.syncFilePath,
+    autoSyncCollections: map.has('autoSyncCollections')
+      ? map.get('autoSyncCollections') === 'true'
+      : DEFAULT_SETTINGS.autoSyncCollections,
   };
 }
 
@@ -413,10 +453,64 @@ export function buildFontQuery(
     conditions.push('cf.collection_id = ?');
     params.push(filters.collectionId);
   }
-  if (filters.tagId != null) {
+  const effectiveTagIds =
+    Array.isArray(filters.tagIds) && filters.tagIds.length > 0
+      ? filters.tagIds
+      : filters.tagId != null
+        ? [filters.tagId]
+        : [];
+  if (effectiveTagIds.length === 1) {
     joins.push('INNER JOIN font_tags ft ON ft.font_id = f.id');
     conditions.push('ft.tag_id = ?');
-    params.push(filters.tagId);
+    params.push(effectiveTagIds[0]);
+  } else if (effectiveTagIds.length > 1) {
+    const placeholders = effectiveTagIds.map(() => '?').join(', ');
+    if (filters.tagMatchMode === 'all') {
+      conditions.push(
+        `f.id IN (SELECT font_id FROM font_tags WHERE tag_id IN (${placeholders}) GROUP BY font_id HAVING COUNT(DISTINCT tag_id) = ?)`
+      );
+      params.push(...effectiveTagIds, effectiveTagIds.length);
+    } else {
+      joins.push('INNER JOIN font_tags ft ON ft.font_id = f.id');
+      conditions.push(`ft.tag_id IN (${placeholders})`);
+      params.push(...effectiveTagIds);
+    }
+  }
+  if (filters.licenseFilter) {
+    joins.push(
+      'INNER JOIN font_licenses fl ON fl.font_family = COALESCE(f.google_family, f.family)'
+    );
+    if (filters.licenseFilter === 'expiring') {
+      conditions.push(
+        `fl.expires_at IS NOT NULL AND fl.expires_at != '' AND date(fl.expires_at) <= date('now', '+30 days')`
+      );
+    } else if (filters.licenseFilter === 'over-limit') {
+      conditions.push(
+        `fl.seats_total IS NOT NULL AND fl.seats_used IS NOT NULL AND fl.seats_used > fl.seats_total`
+      );
+    }
+  }
+  if (filters.xHeight === 'low') {
+    conditions.push('f.x_height_ratio IS NOT NULL AND f.x_height_ratio < 0.45');
+  } else if (filters.xHeight === 'medium') {
+    conditions.push(
+      'f.x_height_ratio IS NOT NULL AND f.x_height_ratio >= 0.45 AND f.x_height_ratio <= 0.53'
+    );
+  } else if (filters.xHeight === 'tall') {
+    conditions.push('f.x_height_ratio IS NOT NULL AND f.x_height_ratio > 0.53');
+  }
+  if (filters.capHeight === 'short') {
+    conditions.push('f.cap_height_ratio IS NOT NULL AND f.cap_height_ratio < 0.68');
+  } else if (filters.capHeight === 'standard') {
+    conditions.push(
+      'f.cap_height_ratio IS NOT NULL AND f.cap_height_ratio >= 0.68 AND f.cap_height_ratio <= 0.74'
+    );
+  } else if (filters.capHeight === 'tall') {
+    conditions.push('f.cap_height_ratio IS NOT NULL AND f.cap_height_ratio > 0.74');
+  }
+  if (filters.contrast) {
+    conditions.push('f.contrast_level = ?');
+    params.push(filters.contrast);
   }
   if (filters.favoritesOnly) {
     joins.push('INNER JOIN favorites fav ON fav.font_id = f.id');
@@ -493,4 +587,51 @@ export function buildFontQuery(
   }
 
   return { sql, params };
+}
+
+/** Shared prepared statement for inserting/updating scanned local font faces with OpenType metrics. */
+export function prepareUpsertFontStatement(db: Database.Database): Database.Statement {
+  return db.prepare(`
+    INSERT INTO fonts (
+      source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
+      family, subfamily, full_name, postscript_name, weight, width, italic,
+      is_variable, axes, glyph_count, foundry, license, designer, copyright, version_str,
+      features, languages, category, x_height_ratio, cap_height_ratio, contrast_level,
+      is_corrupt, error_message, updated_at
+    ) VALUES (
+      @source_folder_id, @file_path, @file_name, @face_index, @file_size, @mtime, @content_hash,
+      @family, @subfamily, @full_name, @postscript_name, @weight, @width, @italic,
+      @is_variable, @axes, @glyph_count, @foundry, @license, @designer, @copyright, @version_str,
+      @features, @languages, @category, @x_height_ratio, @cap_height_ratio, @contrast_level,
+      @is_corrupt, @error_message, datetime('now')
+    )
+    ON CONFLICT(source_folder_id, file_path, face_index) DO UPDATE SET
+      file_size = excluded.file_size,
+      mtime = excluded.mtime,
+      content_hash = excluded.content_hash,
+      family = excluded.family,
+      subfamily = excluded.subfamily,
+      full_name = excluded.full_name,
+      postscript_name = excluded.postscript_name,
+      weight = excluded.weight,
+      width = excluded.width,
+      italic = excluded.italic,
+      is_variable = excluded.is_variable,
+      axes = excluded.axes,
+      glyph_count = excluded.glyph_count,
+      foundry = excluded.foundry,
+      license = excluded.license,
+      designer = excluded.designer,
+      copyright = excluded.copyright,
+      version_str = excluded.version_str,
+      features = excluded.features,
+      languages = excluded.languages,
+      category = excluded.category,
+      x_height_ratio = excluded.x_height_ratio,
+      cap_height_ratio = excluded.cap_height_ratio,
+      contrast_level = excluded.contrast_level,
+      is_corrupt = excluded.is_corrupt,
+      error_message = excluded.error_message,
+      updated_at = datetime('now')
+  `);
 }

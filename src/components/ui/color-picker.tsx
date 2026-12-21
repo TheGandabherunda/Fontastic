@@ -74,10 +74,7 @@ export function ColorSwatchPicker({
               )}
               style={{
                 backgroundColor: hex,
-                boxShadow:
-                  resolvedTheme === 'dark'
-                    ? 'inset 0 0 0 1px rgba(255,255,255,0.16)'
-                    : 'inset 0 0 0 1px rgba(0,0,0,0.12)',
+                boxShadow: 'inset 0 0 0 1px rgba(128,128,128,0.3)',
               }}
             >
               {isSelected && (

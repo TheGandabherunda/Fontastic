@@ -25,11 +25,21 @@ import {
   updateSettings,
 } from '../electron/db';
 import {
+  classifyCapHeightBucket,
+  classifyContrastLevel,
   classifyFontCategory,
+  classifyXHeightBucket,
   extractFontMetadata,
   getFontGlyphs,
   readFileHash,
 } from '../electron/fonts';
+import {
+  exportLibraryBackup,
+  importLibraryBackup,
+  readBackupFromFile,
+  syncWithFile,
+  writeBackupToFile,
+} from '../electron/backup';
 import { pruneInactiveGoogleFontsCache } from '../electron/googleCache';
 import {
   listGoogleFontFavorites,
@@ -53,6 +63,7 @@ import {
 } from '../electron/scanner';
 import { processFolderScan } from '../electron/worker';
 import { getActiveWatcherCount, startWatcher, stopAllWatchers } from '../electron/watch';
+import { isNewerSemver } from '../electron/version';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -158,7 +169,7 @@ describe('Font Indexing Engine & Metadata', () => {
 describe('SQLite Migrations, Queries & Incremental Scanning', () => {
   it('runs migrations cleanly and tracks schema version', () => {
     const version = runMigrations(dbPath);
-    expect(version).toBe(6);
+    expect(version).toBe(7);
 
     const db = getDb(dbPath);
     const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all() as Array<{
@@ -176,6 +187,42 @@ describe('SQLite Migrations, Queries & Incremental Scanning', () => {
     expect(tableNames.has('settings')).toBe(true);
     expect(tableNames.has('google_fonts_cache')).toBe(true);
     expect(tableNames.has('google_favorites')).toBe(true);
+    expect(tableNames.has('font_licenses')).toBe(true);
+  });
+
+  it('classifies SuperSearch metrics, builds multi-tag & license queries, and supports glyph alternates', async () => {
+    expect(classifyXHeightBucket(0.41)).toBe('low');
+    expect(classifyXHeightBucket(0.49)).toBe('medium');
+    expect(classifyXHeightBucket(0.57)).toBe('tall');
+    expect(classifyCapHeightBucket(0.65)).toBe('short');
+    expect(classifyCapHeightBucket(0.71)).toBe('standard');
+    expect(classifyCapHeightBucket(0.78)).toBe('tall');
+    expect(classifyContrastLevel({ panose: [2, 11, 5, 2, 2] })).toBe('monoline');
+    expect(classifyContrastLevel({ panose: [2, 2, 5, 3, 4] })).toBe('low');
+    expect(classifyContrastLevel({ panose: [2, 2, 5, 3, 6] })).toBe('medium');
+    expect(classifyContrastLevel({ panose: [2, 2, 5, 3, 8] })).toBe('high');
+
+    const anyTagQuery = buildFontQuery({ tagIds: [1, 2], tagMatchMode: 'any' });
+    expect(anyTagQuery.sql).toContain('ft.tag_id IN (?, ?)');
+    expect(anyTagQuery.params.slice(0, 2)).toEqual([1, 2]);
+
+    const allTagQuery = buildFontQuery({
+      tagIds: [1, 2],
+      tagMatchMode: 'all',
+      xHeight: 'tall',
+      capHeight: 'standard',
+      contrast: 'high',
+      licenseFilter: 'over-limit',
+    });
+    expect(allTagQuery.sql).toContain('HAVING COUNT(DISTINCT tag_id) = ?');
+    expect(allTagQuery.sql).toContain('f.x_height_ratio > 0.53');
+    expect(allTagQuery.sql).toContain('f.contrast_level = ?');
+    expect(allTagQuery.sql).toContain('fl.seats_used > fl.seats_total');
+
+    const regularPath = path.join(FIXTURES_DIR, 'TestFont-Regular.ttf');
+    const encodedPage = await getFontGlyphs(regularPath, 0, 0, 50, '', false);
+    const fullPage = await getFontGlyphs(regularPath, 0, 0, 50, '', true);
+    expect(fullPage.total).toBeGreaterThanOrEqual(encodedPage.total);
   });
 
   it('classifies font categories from OpenType PANOSE, sFamilyClass, fixed pitch, and names', () => {
@@ -631,5 +678,56 @@ describe('Active-Only Google Fonts Cache & Favorites', () => {
     startWatcher(99999, googleCacheDir, () => {});
     expect(getActiveWatcherCount()).toBe(0);
     stopAllWatchers();
+  });
+
+  it('compares SemVer release versions strictly before reporting available updates', () => {
+    expect(isNewerSemver('0.2.2', '0.2.1')).toBe(true);
+    expect(isNewerSemver('v1.0.0', '0.9.9')).toBe(true);
+    expect(isNewerSemver('0.2.1', '0.2.1')).toBe(false);
+    expect(isNewerSemver('0.2.0', '0.2.1')).toBe(false);
+    expect(isNewerSemver('invalid', '0.2.1')).toBe(false);
+  });
+
+  it('exports, imports, and syncs library collections, tags, licenses, and tray settings', () => {
+    const db = getDb(dbPath);
+    expect(DEFAULT_SETTINGS.minimizeToTray).toBe(false);
+    expect(DEFAULT_SETTINGS.autoSyncCollections).toBe(false);
+    updateSettings(db, { minimizeToTray: true, autoSyncCollections: true });
+    expect(getSettings(db).minimizeToTray).toBe(true);
+    updateSettings(db, { minimizeToTray: false, autoSyncCollections: false });
+
+    const parentColId = Number(
+      db.prepare(`INSERT INTO collections (name) VALUES ('Projects')`).run().lastInsertRowid
+    );
+    db.prepare(`INSERT INTO collections (name, parent_id) VALUES ('ClientA', ?)`).run(parentColId);
+    db.prepare(`INSERT OR IGNORE INTO tags (name, color) VALUES ('Hero', '#3B82F6')`).run();
+    db.prepare(`INSERT OR IGNORE INTO google_favorites (family) VALUES ('Inter')`).run();
+    db.prepare(
+      `INSERT OR REPLACE INTO font_licenses (font_family, license_type, seats_total, seats_used, expires_at, vendor, notes) VALUES ('TestFont', 'Commercial', 5, 6, '2027-01-01', 'FoundryCo', 'Studio pack')`
+    ).run();
+
+    const backupFile = path.join(tempDir, 'sync-folder', 'fontastic-sync.json');
+    const written = writeBackupToFile(db, backupFile);
+    expect(written.version).toBe(1);
+    expect(written.collections.some((c) => c.keyPath === 'Projects::ClientA')).toBe(true);
+    expect(written.licenses.some((l) => l.font_family === 'TestFont' && l.seats_used === 6)).toBe(
+      true
+    );
+
+    // Clear collections & licenses cleanly, then restore from sync file
+    db.prepare(`DELETE FROM collections`).run();
+    db.prepare(`DELETE FROM font_licenses`).run();
+    const restored = readBackupFromFile(db, backupFile);
+    expect(restored.collectionsAdded).toBeGreaterThanOrEqual(2);
+    expect(restored.licensesRestored).toBe(1);
+
+    const syncedPayload = exportLibraryBackup(db);
+    expect(syncedPayload.collections.some((c) => c.keyPath === 'Projects::ClientA')).toBe(true);
+    const idempotent = importLibraryBackup(db, syncedPayload);
+    expect(idempotent.collectionsAdded).toBe(0);
+
+    const syncRes = syncWithFile(db, backupFile);
+    expect(syncRes.collectionsAdded).toBe(0);
+    expect(fs.existsSync(backupFile)).toBe(true);
   });
 });

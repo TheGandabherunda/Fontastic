@@ -176,7 +176,9 @@ export function AppLayout() {
     const offUpdater = api.on.updateStatus((ev) => {
       setUpdateStatus(ev);
       if (ev.status === 'available' && ev.version) {
-        showToast('info', `Fontastic v${ev.version} is available on GitHub Releases`);
+        showToast('info', `Fontastic v${ev.version} is available — open Settings to update`);
+      } else if (ev.status === 'downloaded' && ev.version) {
+        showToast('success', `Fontastic v${ev.version} downloaded — open Settings to install`);
       }
     });
     const offMenu = api.on.menuAction((action) => {

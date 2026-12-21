@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
-import { getDb, runMigrations } from './db';
+import { getDb, prepareUpsertFontStatement, runMigrations } from './db';
 import { extractFontFacesMetadata, type ExtractedFontRecord } from './fonts';
 import { scanFolder } from './scanner';
 
@@ -12,44 +12,7 @@ export async function processFolderScan(
 ): Promise<{ imported: number; total: number }> {
   const db = getDb(customDbPath);
 
-  const upsertFont = db.prepare(`
-    INSERT INTO fonts (
-      source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
-      family, subfamily, full_name, postscript_name, weight, width, italic,
-      is_variable, axes, glyph_count, foundry, license, designer, copyright, version_str,
-      features, languages, category, is_corrupt, error_message, updated_at
-    ) VALUES (
-      @source_folder_id, @file_path, @file_name, @face_index, @file_size, @mtime, @content_hash,
-      @family, @subfamily, @full_name, @postscript_name, @weight, @width, @italic,
-      @is_variable, @axes, @glyph_count, @foundry, @license, @designer, @copyright, @version_str,
-      @features, @languages, @category, @is_corrupt, @error_message, datetime('now')
-    )
-    ON CONFLICT(source_folder_id, file_path, face_index) DO UPDATE SET
-      file_size = excluded.file_size,
-      mtime = excluded.mtime,
-      content_hash = excluded.content_hash,
-      family = excluded.family,
-      subfamily = excluded.subfamily,
-      full_name = excluded.full_name,
-      postscript_name = excluded.postscript_name,
-      weight = excluded.weight,
-      width = excluded.width,
-      italic = excluded.italic,
-      is_variable = excluded.is_variable,
-      axes = excluded.axes,
-      glyph_count = excluded.glyph_count,
-      foundry = excluded.foundry,
-      license = excluded.license,
-      designer = excluded.designer,
-      copyright = excluded.copyright,
-      version_str = excluded.version_str,
-      features = excluded.features,
-      languages = excluded.languages,
-      category = excluded.category,
-      is_corrupt = excluded.is_corrupt,
-      error_message = excluded.error_message,
-      updated_at = datetime('now')
-  `);
+  const upsertFont = prepareUpsertFontStatement(db);
 
   const existingByPath = new Map<string, Array<{ id: number; file_size: number; mtime: string }>>();
   const existingRows = db

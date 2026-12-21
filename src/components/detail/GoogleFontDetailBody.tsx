@@ -5,6 +5,7 @@ import type { GoogleFontItem } from '@shared/types';
 import { LogoSpinner } from '@/components/ui/Logo';
 import { Slider } from '@/components/ui/slider';
 import { VariantsTypographySliders } from '@/components/ui/specimen-controls';
+import { WaterfallView } from '@/components/detail/WaterfallView';
 import { ensureGoogleFontStylesheet, parseGoogleVariants } from '@/lib/fontPreview';
 import { cn } from '@/lib/utils';
 import { useFontStore, type DetailTab } from '@/stores/fontStore';
@@ -150,6 +151,10 @@ export function GoogleFontDetailBody({ item, activeTab }: GoogleFontDetailBodyPr
         </div>
       </div>
     );
+  }
+
+  if (activeTab === 'waterfall') {
+    return <WaterfallView googleItem={item} />;
   }
 
   if (activeTab === 'axes') {

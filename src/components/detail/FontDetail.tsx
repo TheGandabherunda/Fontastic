@@ -7,6 +7,7 @@ import { GoogleFontDetailBody } from '@/components/detail/GoogleFontDetailBody';
 import { OpenTypeFeatures } from '@/components/detail/OpenTypeFeatures';
 import { VariantsSpecimenList } from '@/components/detail/VariantsSpecimenList';
 import { VariableAxes } from '@/components/detail/VariableAxes';
+import { WaterfallView } from '@/components/detail/WaterfallView';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { LogoSpinner } from '@/components/ui/Logo';
 import { cn } from '@/lib/utils';
@@ -63,6 +64,7 @@ export function FontDetail() {
 
   const tabs: Array<{ id: DetailTab; label: string }> = [
     { id: 'variants', label: 'Variants' },
+    { id: 'waterfall', label: 'Waterfall' },
     { id: 'axes', label: 'Variable Axes' },
     { id: 'features', label: 'Features' },
     { id: 'glyphs', label: 'Glyphs' },
@@ -299,6 +301,12 @@ export function FontDetail() {
             {activeTab === 'variants' && (
               <VariantsSpecimenList
                 selectedFont={font}
+                familyFonts={selectedFamilyFonts.length > 0 ? selectedFamilyFonts : [font]}
+              />
+            )}
+            {activeTab === 'waterfall' && (
+              <WaterfallView
+                localFont={font}
                 familyFonts={selectedFamilyFonts.length > 0 ? selectedFamilyFonts : [font]}
               />
             )}

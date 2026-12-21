@@ -9,6 +9,7 @@ import {
   PowerOff,
   RefreshCw,
   Settings,
+  Upload,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '@/lib/api';
@@ -56,6 +57,10 @@ export function SettingsView() {
     updateStatus,
     setUpdateStatus,
     loadFonts,
+    exportBackup,
+    importBackup,
+    pickSyncFile,
+    syncLibraryNow,
   } = useFontStore(
     useShallow((s) => ({
       settings: s.settings,
@@ -69,6 +74,10 @@ export function SettingsView() {
       updateStatus: s.updateStatus,
       setUpdateStatus: s.setUpdateStatus,
       loadFonts: s.loadFonts,
+      exportBackup: s.exportBackup,
+      importBackup: s.importBackup,
+      pickSyncFile: s.pickSyncFile,
+      syncLibraryNow: s.syncLibraryNow,
     }))
   );
 
@@ -96,10 +105,35 @@ export function SettingsView() {
     const status = await api.app.checkForUpdates();
     setUpdateStatus(status);
     if (status.status === 'not-available') {
-      showToast('info', status.message || `You are on the latest version (v${status.version})`);
+      showToast(
+        'info',
+        status.message || `You're already on the latest build (v${status.version})`
+      );
     } else if (status.status === 'error') {
       showToast('error', status.message || 'Update check failed');
     }
+  };
+
+  const isUpdateBusy =
+    updateStatus?.status === 'checking' || updateStatus?.status === 'downloading';
+
+  const formatUpdateSummary = (status: NonNullable<typeof updateStatus>): string => {
+    if (status.status === 'not-available') {
+      return status.message || `You're already on the latest build (v${status.version})`;
+    }
+    if (status.status === 'checking') {
+      return 'Checking for updates...';
+    }
+    if (status.status === 'available') {
+      return `Update available: v${status.version}`;
+    }
+    if (status.status === 'downloading') {
+      return `Downloading update${status.version ? ` v${status.version}` : ''} — ${status.progress ?? 0}%`;
+    }
+    if (status.status === 'downloaded') {
+      return `Update downloaded${status.version ? ` (v${status.version})` : ''} — ready to restart & install`;
+    }
+    return status.message ? `Update check failed — ${status.message}` : 'Update check failed';
   };
 
   return (
@@ -192,6 +226,70 @@ export function SettingsView() {
                 void updateSettings({ keepGoogleFontsCachedAfterDeactivate: v })
               }
             />
+            <SettingRow
+              label="Minimize to system tray on close"
+              description="Keep Fontastic running quietly in the system tray / menu bar when closing the main window so active fonts stay managed in the background."
+              checked={settings.minimizeToTray}
+              onCheckedChange={(v) => void updateSettings({ minimizeToTray: v })}
+            />
+          </div>
+        </section>
+
+        <section className="rounded-2xl bg-card p-5 space-y-3" data-testid="backup-sync-section">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Backup &amp; Cloud Sync
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Export or restore nested collections, tags, favorites, and license records across
+            devices, or link a JSON sync file inside Dropbox, OneDrive, or Google Drive.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void exportBackup()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export Backup</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void importBackup()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Import Backup</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void pickSyncFile()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              <span>Choose Sync File</span>
+            </button>
+            <button
+              type="button"
+              disabled={!settings.syncFilePath}
+              onClick={() => void syncLibraryNow()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Sync Now</span>
+            </button>
+          </div>
+          {settings.syncFilePath && (
+            <div className="rounded-xl bg-muted/60 px-3 py-2 font-mono text-[11px] text-muted-foreground break-all">
+              Sync file: {settings.syncFilePath}
+            </div>
+          )}
+          <div className="divide-y divide-border pt-1">
+            <SettingRow
+              label="Auto-sync collections, tags & licenses"
+              description="Automatically merge and update the linked sync JSON file on startup and whenever collections, tags, or licenses change."
+              checked={settings.autoSyncCollections}
+              onCheckedChange={(v) => void updateSettings({ autoSyncCollections: v })}
+            />
           </div>
         </section>
 
@@ -255,11 +353,14 @@ export function SettingsView() {
             </button>
             <button
               type="button"
+              disabled={isUpdateBusy}
               onClick={() => void handleCheckUpdates()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Check for Updates</span>
+              <span>
+                {updateStatus?.status === 'checking' ? 'Checking...' : 'Check for Updates'}
+              </span>
             </button>
           </div>
           {updateStatus && (
@@ -274,14 +375,7 @@ export function SettingsView() {
                     : 'bg-amber-500/12 text-amber-800 dark:text-amber-300'
               }`}
             >
-              <div>
-                Update status: <span className="font-semibold">{updateStatus.status}</span>
-                {updateStatus.version ? ` (v${updateStatus.version})` : ''}
-                {updateStatus.status === 'downloading' && updateStatus.progress !== undefined
-                  ? ` — ${updateStatus.progress}%`
-                  : ''}
-                {updateStatus.message ? ` — ${updateStatus.message}` : ''}
-              </div>
+              <div className="font-medium">{formatUpdateSummary(updateStatus)}</div>
               {(updateStatus.status === 'available' ||
                 updateStatus.status === 'downloaded' ||
                 updateStatus.status === 'error') && (

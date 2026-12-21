@@ -10,7 +10,7 @@ import { useFontStore } from '@/stores/fontStore';
 
 export function TagsPanel() {
   const resolvedTheme = useResolvedTheme();
-  const { tags, filters, setFilters, createTag, updateTag, removeTag } = useFontStore();
+  const { tags, filters, toggleTagFilter, createTag, updateTag, removeTag } = useFontStore();
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [editingTag, setEditingTag] = React.useState<Tag | null>(null);
@@ -42,7 +42,9 @@ export function TagsPanel() {
           </button>
         ) : (
           tags.map((tag) => {
-            const isSelected = filters.tagId === tag.id;
+            const isSelected =
+              filters.tagId === tag.id ||
+              (Array.isArray(filters.tagIds) && filters.tagIds.includes(tag.id));
             return (
               <div
                 key={tag.id}
@@ -54,13 +56,8 @@ export function TagsPanel() {
                 )}
               >
                 <button
-                  onClick={() =>
-                    void setFilters({
-                      tagId: isSelected ? null : tag.id,
-                      collectionId: null,
-                      folderId: null,
-                    })
-                  }
+                  onClick={(e) => void toggleTagFilter(tag.id, e.ctrlKey || e.metaKey)}
+                  title="Click to filter by tag (Ctrl/Cmd+Click to select multiple)"
                   className="flex flex-1 min-w-0 items-center gap-2 text-left"
                 >
                   <span

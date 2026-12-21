@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **SuperSearch Metrics & Filtering**: Extract OpenType `x_height_ratio`, `cap_height_ratio`, and stroke `contrast_level` (`monoline`, `low`, `medium`, `high`), plus expandable SuperSearch filters, license status filters (`Tracked Licenses`, `Expiring ≤ 30d`, `Over Seat Limit`), and Ctrl/Cmd+Click multi-tag `ANY`/`ALL` boolean filtering
+- **Grid View Toggle**: Switch the font library between virtualized List view and responsive specimen Grid cards
+- **Size-Ramp Waterfall Preview**: Cascading `10px`–`72px` specimen tab for both local fonts and Google Fonts with custom sample text, style selector, OpenType feature settings, and variable axis support
+- **Unencoded Alternate Glyphs & Glyph Name Search**: Toggle **Include Alternates** in the Glyphs inspector to browse unencoded OpenType glyphs with upright SVG outlines (`ALT`), search by Unicode/OpenType glyph name, and copy glyph names or SVG paths
+- **Local License & Seat Tracking**: Manage font license type (`Commercial`, `Open Source`, `Trial`, `Custom`), seat counts, expiration dates, vendor, and notes per family in the Info tab with active/expiring/over-limit alerts
+- **Backup Export/Import & Cloud Sync**: Export and restore nested collections, tags, favorites, and licenses as portable JSON matched by content hash and family/subfamily fallback, or link a sync file in Dropbox, OneDrive, or Google Drive with optional auto-sync
+- **System Tray / Menu Bar Background Mode**: Optional **Minimize to system tray on close** setting keeping Fontastic running silently in the background with quick tray actions (**Open Fontastic**, **Deactivate All Active Fonts**, **Quit Fontastic**)
+- **Preview & Compare Enhancements**: Centered multi-select modal in Compare supporting local and Google Fonts search; Figma-style preview inspector with per-paragraph above/below spacing, drag-to-reorder paragraphs, hover inline/top/bottom add-paragraph controls, inline delete actions, and distinct White/Black text and background swatches
+
+### Fixed
+- Strict SemVer update version comparison (`isNewerSemver`) so packaged updater checks never offer downgrades and clearly report when already on the latest build
+
 ## [0.2.1] - 2026-12-21
 
 ### Changed

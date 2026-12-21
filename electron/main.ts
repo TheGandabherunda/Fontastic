@@ -4,9 +4,11 @@ import path from 'node:path';
 import {
   cancelActiveBatchActivation,
   deactivateAllFonts,
+  deactivateAllFontsAsync,
   reactivateSavedFontsAsync,
   refreshWindowsInstalledFlags,
 } from './activation';
+import { syncWithFile } from './backup';
 import { closeDb, getDb, getSettings, runMigrations } from './db';
 import { backfillFontCategoriesAsync } from './fonts';
 import { pruneInactiveGoogleFontsCache } from './googleCache';
@@ -15,6 +17,7 @@ import { initLogger, logError, logInfo, logWarn } from './logger';
 import { getGoogleFontsCacheDir, hasStartupReactivateFlag, normalizeFsPath } from './paths';
 import { hasDebugCliFlag, isProductionBuild } from './runtime';
 import { runHeadlessStartupReactivation, syncLoginItemSettings } from './startup';
+import { destroyTray, ensureTray } from './tray';
 import { checkForUpdates, initAutoUpdater } from './updater';
 import { startAllSavedWatchers, stopAllWatchers } from './watch';
 
@@ -275,6 +278,20 @@ function createWindow() {
     event.preventDefault();
   });
 
+  mainWindow.on('close', (event) => {
+    if (isQuitting) return;
+    try {
+      const settings = getSettings(getDb());
+      if (settings.minimizeToTray) {
+        event.preventDefault();
+        mainWindow?.hide();
+        syncAppTray(true);
+      }
+    } catch {
+      // Allow normal close if DB unavailable
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -282,12 +299,44 @@ function createWindow() {
   initAutoUpdater(mainWindow);
 }
 
+function showOrCreateMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function syncAppTray(enabled: boolean) {
+  if (!enabled) {
+    destroyTray();
+    return;
+  }
+  ensureTray(getWindowIconPath(), {
+    onShow: () => showOrCreateMainWindow(),
+    onDeactivateAll: () => {
+      void deactivateAllFontsAsync({
+        label: 'All active fonts',
+        onProgress: (ev) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('activation:progress', ev);
+          }
+        },
+      });
+    },
+    onQuit: () => {
+      isQuitting = true;
+      destroyTray();
+      app.quit();
+    },
+  });
+}
+
 if (gotTheLock) {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showOrCreateMainWindow();
   });
 
   app.whenReady().then(() => {
@@ -302,12 +351,22 @@ if (gotTheLock) {
     const startupSettings = getSettings(getDb());
     syncLoginItemSettings(startupSettings);
     registerFontProtocol();
-    registerIpcHandlers(() => mainWindow);
+    registerIpcHandlers(() => mainWindow, { onTraySettingChange: syncAppTray });
     Menu.setApplicationMenu(null);
     createWindow();
+    if (startupSettings.minimizeToTray) {
+      syncAppTray(true);
+    }
 
     const db = getDb();
     const settings = startupSettings;
+    if (settings.autoSyncCollections && settings.syncFilePath) {
+      try {
+        syncWithFile(db, settings.syncFilePath);
+      } catch (err) {
+        logWarn('Startup collection sync skipped:', err);
+      }
+    }
 
     if (settings.reactivateOnLaunch && mainWindow) {
       const win = mainWindow;
@@ -372,6 +431,7 @@ app.on('before-quit', () => {
     return;
   }
   cancelActiveBatchActivation();
+  destroyTray();
 
   try {
     const db = getDb();

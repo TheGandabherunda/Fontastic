@@ -21,8 +21,8 @@ export const TAG_COLOR_TOKENS: AdaptiveColorToken[] = [
 ];
 
 export const PREVIEW_TEXT_COLORS: AdaptiveColorToken[] = [
-  { id: 'default', label: 'Default', light: '#09090B', dark: '#FAFAFA' },
   { id: 'white', label: 'White', light: '#FFFFFF', dark: '#FFFFFF' },
+  { id: 'black', label: 'Black', light: '#000000', dark: '#000000' },
   { id: 'red', label: 'Crimson', light: '#DC2626', dark: '#EF4444' },
   { id: 'orange', label: 'Orange', light: '#EA580C', dark: '#F97316' },
   { id: 'amber', label: 'Gold', light: '#D97706', dark: '#F59E0B' },
@@ -34,8 +34,8 @@ export const PREVIEW_TEXT_COLORS: AdaptiveColorToken[] = [
 ];
 
 export const PREVIEW_BG_COLORS: AdaptiveColorToken[] = [
-  { id: 'default', label: 'Default', light: '#FFFFFF', dark: '#141414' },
-  { id: 'ink', label: 'Noir', light: '#09090B', dark: '#050507' },
+  { id: 'white', label: 'White', light: '#FFFFFF', dark: '#FFFFFF' },
+  { id: 'black', label: 'Black', light: '#000000', dark: '#000000' },
   { id: 'navy', label: 'Royal Navy', light: '#1E3A8A', dark: '#172554' },
   { id: 'blue', label: 'Cobalt', light: '#2563EB', dark: '#1D4ED8' },
   { id: 'emerald', label: 'Forest', light: '#14532D', dark: '#064E3B' },
@@ -86,22 +86,25 @@ export function resolvePreviewTextColor(
   value: string | null | undefined,
   resolvedTheme: 'light' | 'dark'
 ): string {
-  if (!value) return PREVIEW_TEXT_COLORS[0][resolvedTheme];
+  const adaptiveDefault = resolvedTheme === 'dark' ? '#FAFAFA' : '#09090B';
+  if (!value || value === 'default') return adaptiveDefault;
   const byId = PREVIEW_TEXT_COLORS.find((t) => t.id === value);
   if (byId) return byId[resolvedTheme];
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim())) return value.trim();
-  return PREVIEW_TEXT_COLORS[0][resolvedTheme];
+  return adaptiveDefault;
 }
 
 export function resolvePreviewBgColor(
   value: string | null | undefined,
   resolvedTheme: 'light' | 'dark'
 ): string {
-  if (!value) return PREVIEW_BG_COLORS[0][resolvedTheme];
+  const adaptiveDefault = resolvedTheme === 'dark' ? '#141414' : '#FFFFFF';
+  if (!value || value === 'default') return adaptiveDefault;
+  if (value === 'ink') return resolvedTheme === 'dark' ? '#050507' : '#09090B';
   const byId = PREVIEW_BG_COLORS.find((t) => t.id === value);
   if (byId) return byId[resolvedTheme];
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim())) return value.trim();
-  return PREVIEW_BG_COLORS[0][resolvedTheme];
+  return adaptiveDefault;
 }
 
 export function resolvePreviewSelectionColors(bgHex: string): { bg: string; fg: string } {

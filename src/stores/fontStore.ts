@@ -9,6 +9,7 @@ import type {
   FontFilterFacets,
   FontFilters,
   FontItem,
+  FontLicense,
   GoogleFontItem,
   ScanProgressEvent,
   SourceFolder,
@@ -20,7 +21,8 @@ import { api } from '@/lib/api';
 export type SidebarSection =
   'all' | 'system' | 'favorites' | 'activated' | 'google' | 'duplicates' | 'corrupt';
 export type ActiveModal = null | 'onboarding' | 'help';
-export type DetailTab = 'variants' | 'axes' | 'features' | 'glyphs' | 'info';
+export type DetailTab = 'variants' | 'waterfall' | 'axes' | 'features' | 'glyphs' | 'info';
+export type LibraryViewMode = 'list' | 'grid';
 export type PreviewSource = 'footer' | 'detail';
 
 export interface GooglePreviewVariant {
@@ -30,29 +32,64 @@ export interface GooglePreviewVariant {
   label: string;
 }
 
-export interface PreviewEditorialSection {
+export type PreviewBlockRole = 'title' | 'heading' | 'subheading' | 'paragraph';
+
+export interface PreviewBlock {
   id: string;
-  heading: string;
-  subheading: string;
-  body: string;
+  role: PreviewBlockRole;
+  text: string;
+  spaceAfter: number;
 }
 
-export const DEFAULT_PREVIEW_TITLE = 'Principles of Digital Typography';
-
-export const DEFAULT_PREVIEW_SECTIONS: PreviewEditorialSection[] = [
+export const DEFAULT_PREVIEW_BLOCKS: PreviewBlock[] = [
   {
-    id: 'craft',
-    heading: 'Optical balance across screens',
-    subheading: 'Evaluating stem weight, aperture clarity, and rhythm at reading scales',
-    body: 'Every typeface carries a distinct voice shaped by counter proportions, stroke contrast, and subtle terminal details. When letterforms maintain generous open apertures alongside steady horizontal spacing, long-form reading stays comfortable across high-density displays and crisp print proofs alike. Careful inspection reveals how uppercase titles anchor page hierarchy without overpowering surrounding body columns.',
+    id: 'title',
+    role: 'title',
+    text: 'Principles of Digital Typography',
+    spaceAfter: 22,
   },
   {
-    id: 'hierarchy',
-    heading: 'Structuring multi-scale layouts',
-    subheading: 'Pairing expressive display headings with neutral body proportions',
-    body: 'Effective editorial systems rely on clear visual cadence between titles, lead captions, and sustained prose. Testing pangrams like “Sphinx of black quartz, judge my vow” next to 2026 metrics ($1,480.90 / 97.5% — #42) exposes how numerals, quotation marks, brackets [a–z], and italic emphasis interact before committing a family to production layouts.',
+    id: 'craft-heading',
+    role: 'heading',
+    text: 'Optical balance across screens',
+    spaceAfter: 8,
+  },
+  {
+    id: 'craft-subheading',
+    role: 'subheading',
+    text: 'Evaluating stem weight, aperture clarity, and rhythm at reading scales',
+    spaceAfter: 16,
+  },
+  {
+    id: 'craft-body',
+    role: 'paragraph',
+    text: 'Every typeface carries a distinct voice shaped by counter proportions, stroke contrast, and subtle terminal details. When letterforms maintain generous open apertures alongside steady horizontal spacing, long-form reading stays comfortable across high-density displays and crisp print proofs alike. Careful inspection reveals how uppercase titles anchor page hierarchy without overpowering surrounding body columns.',
+    spaceAfter: 28,
+  },
+  {
+    id: 'hierarchy-heading',
+    role: 'heading',
+    text: 'Structuring multi-scale layouts',
+    spaceAfter: 8,
+  },
+  {
+    id: 'hierarchy-subheading',
+    role: 'subheading',
+    text: 'Pairing expressive display headings with neutral body proportions',
+    spaceAfter: 16,
+  },
+  {
+    id: 'hierarchy-body',
+    role: 'paragraph',
+    text: 'Effective editorial systems rely on clear visual cadence between titles, lead captions, and sustained prose. Testing pangrams like “Sphinx of black quartz, judge my vow” next to 2026 metrics ($1,480.90 / 97.5% — #42) exposes how numerals, quotation marks, brackets [a–z], and italic emphasis interact before committing a family to production layouts.',
+    spaceAfter: 16,
   },
 ];
+
+function clampPreviewSpacing(val: number, fallback = 16): number {
+  if (!Number.isFinite(val)) return fallback;
+  return Math.round(Math.min(120, Math.max(0, val)));
+}
 
 export interface ToastMessage {
   id: number;
@@ -72,7 +109,13 @@ const defaultFilters: FontFilters = {
   foundry: '',
   collectionId: null,
   tagId: null,
+  tagIds: [],
+  tagMatchMode: 'any',
   folderId: null,
+  xHeight: '',
+  capHeight: '',
+  contrast: '',
+  licenseFilter: '',
   favoritesOnly: false,
   activatedOnly: false,
   duplicatesOnly: false,
@@ -85,6 +128,7 @@ const defaultFacets: FontFilterFacets = {
   widths: [],
   foundries: [],
   languages: [],
+  contrastLevels: [],
   totalCount: 0,
   corruptCount: 0,
   duplicateCount: 0,
@@ -98,6 +142,7 @@ function normalizeFacets(raw: Partial<FontFilterFacets> | null | undefined): Fon
     widths: Array.isArray(raw?.widths) ? raw.widths : [],
     foundries: Array.isArray(raw?.foundries) ? raw.foundries : [],
     languages: Array.isArray(raw?.languages) ? raw.languages : [],
+    contrastLevels: Array.isArray(raw?.contrastLevels) ? raw.contrastLevels : [],
     totalCount: typeof raw?.totalCount === 'number' ? raw.totalCount : 0,
     corruptCount: typeof raw?.corruptCount === 'number' ? raw.corruptCount : 0,
     duplicateCount: typeof raw?.duplicateCount === 'number' ? raw.duplicateCount : 0,
@@ -125,9 +170,12 @@ interface FontStoreState {
   pinnedGoogleFonts: string[];
   collections: Collection[];
   tags: Tag[];
+  fontLicenses: FontLicense[];
   folders: SourceFolder[];
   filters: FontFilters;
   sidebarSection: SidebarSection;
+  libraryViewMode: LibraryViewMode;
+  superSearchOpen: boolean;
   detailOpen: boolean;
   detailTab: DetailTab;
   compareOpen: boolean;
@@ -137,13 +185,12 @@ interface FontStoreState {
   previewTargetGoogleVariant: GooglePreviewVariant | null;
   previewFontSize: number;
   previewLineHeight: number;
-  previewLinePadding: number;
+  previewTopSpace: number;
   previewMaxWidth: number;
   previewAlign: 'left' | 'center' | 'right' | 'justify';
   previewTextColorId: string;
   previewBgColorId: string;
-  previewTitle: string;
-  previewSections: PreviewEditorialSection[];
+  previewBlocks: PreviewBlock[];
   previewResetVersion: number;
   featureSettings: string;
   variableAxes: Record<string, number>;
@@ -184,22 +231,31 @@ interface FontStoreState {
   selectFont: (font: FontItem | null) => Promise<void>;
   selectGoogleFont: (item: GoogleFontItem | null) => Promise<void>;
   setSidebarSection: (section: SidebarSection) => Promise<void>;
+  setLibraryViewMode: (mode: LibraryViewMode) => void;
+  setSuperSearchOpen: (open: boolean) => void;
+  toggleTagFilter: (tagId: number, multi: boolean) => Promise<void>;
   setFilters: (partial: Partial<FontFilters>) => Promise<void>;
   resetFilters: () => Promise<void>;
+  upsertLicense: (license: FontLicense) => Promise<void>;
+  removeLicense: (fontFamily: string) => Promise<void>;
+  exportBackup: () => Promise<void>;
+  importBackup: () => Promise<void>;
+  pickSyncFile: () => Promise<void>;
+  syncLibraryNow: () => Promise<void>;
 
   setPreviewFontSize: (size: number) => void;
   setPreviewLineHeight: (height: number) => void;
-  setPreviewLinePadding: (padding: number) => void;
+  setPreviewTopSpace: (space: number) => void;
   setPreviewMaxWidth: (width: number) => void;
   setPreviewAlign: (align: 'left' | 'center' | 'right' | 'justify') => void;
   setPreviewTextColorId: (colorId: string) => void;
   setPreviewBgColorId: (colorId: string) => void;
-  setPreviewTitle: (title: string) => void;
-  setPreviewSectionField: (
-    id: string,
-    field: 'heading' | 'subheading' | 'body',
-    value: string
-  ) => void;
+  setPreviewBlockText: (id: string, text: string) => void;
+  setPreviewBlockRole: (id: string, role: PreviewBlockRole) => void;
+  setPreviewBlockSpaceAfter: (id: string, space: number) => void;
+  addPreviewBlock: (role?: PreviewBlockRole, afterId?: string | null, prepend?: boolean) => string;
+  removePreviewBlock: (id: string) => void;
+  reorderPreviewBlocks: (sourceId: string, targetIndex: number) => void;
   resetPreviewState: () => void;
   setFeatureSettings: (settings: string) => void;
   setVariableAxis: (tag: string, value: number) => void;
@@ -216,6 +272,7 @@ interface FontStoreState {
   addCompareFont: (fontId: number) => void;
   togglePinGoogle: (family: string) => void;
   addCompareGoogleFont: (family: string) => void;
+  addCompareSelection: (fontIds: number[], googleFamilies: string[]) => void;
   clearPinned: () => void;
   deleteFont: (fontId: number) => Promise<void>;
 
@@ -373,9 +430,12 @@ export const useFontStore = create<FontStoreState>()(
       pinnedGoogleFonts: [],
       collections: [],
       tags: [],
+      fontLicenses: [],
       folders: [],
       filters: defaultFilters,
       sidebarSection: 'all',
+      libraryViewMode: 'list',
+      superSearchOpen: false,
       detailOpen: false,
       detailTab: 'variants',
       compareOpen: false,
@@ -385,13 +445,12 @@ export const useFontStore = create<FontStoreState>()(
       previewTargetGoogleVariant: null,
       previewFontSize: 20,
       previewLineHeight: 1.55,
-      previewLinePadding: 16,
+      previewTopSpace: 0,
       previewMaxWidth: 752,
       previewAlign: 'left',
       previewTextColorId: 'default',
       previewBgColorId: 'default',
-      previewTitle: DEFAULT_PREVIEW_TITLE,
-      previewSections: DEFAULT_PREVIEW_SECTIONS,
+      previewBlocks: DEFAULT_PREVIEW_BLOCKS,
       previewResetVersion: 0,
       featureSettings: '',
       variableAxes: {},
@@ -404,6 +463,9 @@ export const useFontStore = create<FontStoreState>()(
         checkUpdatesOnStartup: false,
         showVariantsSeparately: false,
         keepGoogleFontsCachedAfterDeactivate: false,
+        minimizeToTray: false,
+        syncFilePath: '',
+        autoSyncCollections: false,
       },
       googleFonts: [],
       googleFontsOffline: false,
@@ -749,11 +811,13 @@ export const useFontStore = create<FontStoreState>()(
           collectionId: section === 'all' ? null : get().filters.collectionId,
           folderId: section === 'all' ? null : get().filters.folderId,
           tagId: section === 'all' ? null : get().filters.tagId,
+          tagIds: section === 'all' ? [] : get().filters.tagIds,
         };
         if (section === 'all') {
           nextFilters.collectionId = null;
           nextFilters.folderId = null;
           nextFilters.tagId = null;
+          nextFilters.tagIds = [];
         }
         set({
           sidebarSection: section,
@@ -793,6 +857,36 @@ export const useFontStore = create<FontStoreState>()(
         await get().loadFonts();
       },
 
+      setLibraryViewMode: (libraryViewMode) => set({ libraryViewMode }),
+
+      setSuperSearchOpen: (superSearchOpen) => set({ superSearchOpen }),
+
+      toggleTagFilter: async (tagId, multi) => {
+        const curFilters = get().filters;
+        const currentIds =
+          Array.isArray(curFilters.tagIds) && curFilters.tagIds.length > 0
+            ? curFilters.tagIds
+            : curFilters.tagId != null
+              ? [curFilters.tagId]
+              : [];
+
+        let nextIds: number[];
+        if (multi) {
+          nextIds = currentIds.includes(tagId)
+            ? currentIds.filter((id) => id !== tagId)
+            : [...currentIds, tagId];
+        } else {
+          nextIds = currentIds.length === 1 && currentIds[0] === tagId ? [] : [tagId];
+        }
+
+        await get().setFilters({
+          tagIds: nextIds,
+          tagId: nextIds.length === 1 ? nextIds[0] : null,
+          collectionId: null,
+          folderId: null,
+        });
+      },
+
       setFilters: async (partial) => {
         const nextFilters = { ...get().filters, ...partial };
         set({
@@ -809,7 +903,8 @@ export const useFontStore = create<FontStoreState>()(
         const switchingScope =
           partial.folderId !== undefined ||
           partial.collectionId !== undefined ||
-          partial.tagId !== undefined;
+          partial.tagId !== undefined ||
+          partial.tagIds !== undefined;
         if (
           get().sidebarSection === 'google' ||
           get().sidebarSection === 'corrupt' ||
@@ -818,6 +913,94 @@ export const useFontStore = create<FontStoreState>()(
           set({ sidebarSection: 'all' });
         }
         await get().loadFonts();
+      },
+
+      upsertLicense: async (license) => {
+        try {
+          const saved = await api.licenses.upsert(license);
+          set((state) => {
+            const exists = state.fontLicenses.some((l) => l.font_family === saved.font_family);
+            return {
+              fontLicenses: exists
+                ? state.fontLicenses.map((l) => (l.font_family === saved.font_family ? saved : l))
+                : [...state.fontLicenses, saved],
+            };
+          });
+          get().showToast('success', `Saved license tracking for "${saved.font_family}"`);
+        } catch (err) {
+          get().showToast('error', err instanceof Error ? err.message : 'Could not save license');
+        }
+      },
+
+      removeLicense: async (fontFamily) => {
+        try {
+          await api.licenses.remove(fontFamily);
+          set((state) => ({
+            fontLicenses: state.fontLicenses.filter((l) => l.font_family !== fontFamily),
+          }));
+          get().showToast('info', `Removed license record for "${fontFamily}"`);
+        } catch (err) {
+          get().showToast('error', err instanceof Error ? err.message : 'Could not remove license');
+        }
+      },
+
+      exportBackup: async () => {
+        try {
+          const res = await api.backup.exportToFile();
+          if (!res.canceled && res.path) {
+            get().showToast('success', 'Library backup exported');
+          }
+        } catch (err) {
+          get().showToast('error', err instanceof Error ? err.message : 'Backup export failed');
+        }
+      },
+
+      importBackup: async () => {
+        try {
+          const res = await api.backup.importFromFile();
+          if (res.canceled || !res.summary) return;
+          await get().refreshSidebarData();
+          await get().loadFonts();
+          const s = res.summary;
+          get().showToast(
+            'success',
+            `Restored ${s.collectionsAdded} collections, ${s.tagsAdded} tags, ${s.linksRestored} links`
+          );
+        } catch (err) {
+          get().showToast('error', err instanceof Error ? err.message : 'Backup import failed');
+        }
+      },
+
+      pickSyncFile: async () => {
+        try {
+          const res = await api.backup.pickSyncFile();
+          if (res.canceled || !res.path) return;
+          const settings = await api.settings.getAll();
+          set({ settings });
+          const syncRes = await api.backup.syncNow();
+          if (syncRes.success) {
+            await get().refreshSidebarData();
+            await get().loadFonts();
+            get().showToast('success', 'Cloud sync file linked and synced');
+          }
+        } catch (err) {
+          get().showToast('error', err instanceof Error ? err.message : 'Could not set sync file');
+        }
+      },
+
+      syncLibraryNow: async () => {
+        try {
+          const res = await api.backup.syncNow();
+          if (!res.success) {
+            get().showToast('info', res.message || 'Select a sync file first');
+            return;
+          }
+          await get().refreshSidebarData();
+          await get().loadFonts();
+          get().showToast('success', 'Collections & tags synced cleanly');
+        } catch (err) {
+          get().showToast('error', err instanceof Error ? err.message : 'Sync failed');
+        }
       },
 
       resetFilters: async () => {
@@ -853,12 +1036,9 @@ export const useFontStore = create<FontStoreState>()(
               ) * 20
             ) / 20,
         }),
-      setPreviewLinePadding: (previewLinePadding) =>
+      setPreviewTopSpace: (previewTopSpace) =>
         set({
-          previewLinePadding: Math.min(
-            72,
-            Math.max(0, Number.isFinite(previewLinePadding) ? previewLinePadding : 16)
-          ),
+          previewTopSpace: clampPreviewSpacing(previewTopSpace, 0),
         }),
       setPreviewMaxWidth: (previewMaxWidth) =>
         set({
@@ -870,24 +1050,73 @@ export const useFontStore = create<FontStoreState>()(
       setPreviewAlign: (previewAlign) => set({ previewAlign }),
       setPreviewTextColorId: (previewTextColorId) => set({ previewTextColorId }),
       setPreviewBgColorId: (previewBgColorId) => set({ previewBgColorId }),
-      setPreviewTitle: (previewTitle) => set({ previewTitle }),
-      setPreviewSectionField: (id, field, value) =>
+      setPreviewBlockText: (id, text) =>
         set((state) => ({
-          previewSections: state.previewSections.map((sec) =>
-            sec.id === id ? { ...sec, [field]: value } : sec
+          previewBlocks: state.previewBlocks.map((b) => (b.id === id ? { ...b, text } : b)),
+        })),
+      setPreviewBlockRole: (id, role) =>
+        set((state) => ({
+          previewBlocks: state.previewBlocks.map((b) => (b.id === id ? { ...b, role } : b)),
+        })),
+      setPreviewBlockSpaceAfter: (id, space) =>
+        set((state) => ({
+          previewBlocks: state.previewBlocks.map((b) =>
+            b.id === id ? { ...b, spaceAfter: clampPreviewSpacing(space, b.spaceAfter) } : b
           ),
         })),
+      addPreviewBlock: (role = 'paragraph', afterId = null, prepend = false) => {
+        const newId = `block-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const defaultSpaceAfter = role === 'heading' ? 8 : role === 'subheading' ? 14 : 18;
+        set((state) => {
+          const nextBlock: PreviewBlock = {
+            id: newId,
+            role,
+            text: '',
+            spaceAfter: defaultSpaceAfter,
+          };
+          if (prepend) {
+            return { previewBlocks: [nextBlock, ...state.previewBlocks] };
+          }
+          if (afterId) {
+            const idx = state.previewBlocks.findIndex((b) => b.id === afterId);
+            if (idx >= 0) {
+              const copy = [...state.previewBlocks];
+              copy.splice(idx + 1, 0, nextBlock);
+              return { previewBlocks: copy };
+            }
+          }
+          return { previewBlocks: [...state.previewBlocks, nextBlock] };
+        });
+        return newId;
+      },
+      removePreviewBlock: (id) =>
+        set((state) => {
+          if (state.previewBlocks.length <= 1) return state;
+          return {
+            previewBlocks: state.previewBlocks.filter((b) => b.id !== id),
+          };
+        }),
+      reorderPreviewBlocks: (sourceId, targetIndex) =>
+        set((state) => {
+          const fromIdx = state.previewBlocks.findIndex((b) => b.id === sourceId);
+          if (fromIdx < 0) return state;
+          const clampedTarget = Math.max(0, Math.min(state.previewBlocks.length - 1, targetIndex));
+          if (fromIdx === clampedTarget) return state;
+          const copy = [...state.previewBlocks];
+          const [moved] = copy.splice(fromIdx, 1);
+          copy.splice(clampedTarget, 0, moved);
+          return { previewBlocks: copy };
+        }),
       resetPreviewState: () =>
         set((state) => ({
           previewFontSize: 20,
           previewLineHeight: 1.55,
-          previewLinePadding: 16,
+          previewTopSpace: 0,
           previewMaxWidth: 752,
           previewAlign: 'left',
           previewTextColorId: 'default',
           previewBgColorId: 'default',
-          previewTitle: DEFAULT_PREVIEW_TITLE,
-          previewSections: DEFAULT_PREVIEW_SECTIONS,
+          previewBlocks: DEFAULT_PREVIEW_BLOCKS,
           previewResetVersion: state.previewResetVersion + 1,
         })),
       setFeatureSettings: (featureSettings) => set({ featureSettings }),
@@ -1081,6 +1310,19 @@ export const useFontStore = create<FontStoreState>()(
             ? state.pinnedGoogleFonts
             : [...state.pinnedGoogleFonts, family],
         })),
+
+      addCompareSelection: (fontIds, googleFamilies) =>
+        set((state) => {
+          const nextFonts = [...state.pinnedFonts];
+          for (const id of fontIds) {
+            if (!nextFonts.includes(id)) nextFonts.push(id);
+          }
+          const nextGoogle = [...state.pinnedGoogleFonts];
+          for (const fam of googleFamilies) {
+            if (!nextGoogle.includes(fam)) nextGoogle.push(fam);
+          }
+          return { pinnedFonts: nextFonts, pinnedGoogleFonts: nextGoogle };
+        }),
 
       clearPinned: () => set({ pinnedFonts: [], pinnedGoogleFonts: [] }),
 
@@ -1462,20 +1704,30 @@ export const useFontStore = create<FontStoreState>()(
       },
 
       refreshSidebarData: async () => {
-        const [folders, collections, tags, activated, favorites, favoriteGoogleFamilies, facets] =
-          await Promise.all([
-            api.folders.list(),
-            api.collections.list(),
-            api.tags.list(),
-            api.activation.listActivated(),
-            api.fonts.listFavorites(),
-            api.googleFonts.listFavorites(),
-            api.fonts.facets(),
-          ]);
+        const [
+          folders,
+          collections,
+          tags,
+          fontLicenses,
+          activated,
+          favorites,
+          favoriteGoogleFamilies,
+          facets,
+        ] = await Promise.all([
+          api.folders.list(),
+          api.collections.list(),
+          api.tags.list(),
+          api.licenses.list(),
+          api.activation.listActivated(),
+          api.fonts.listFavorites(),
+          api.googleFonts.listFavorites(),
+          api.fonts.facets(),
+        ]);
         set({
           folders,
           collections,
           tags,
+          fontLicenses,
           activatedFonts: activated.map((f) => f.id),
           favoriteFonts: favorites.map((f) => f.id),
           favoriteGoogleFamilies,
@@ -1508,16 +1760,50 @@ export const useFontStore = create<FontStoreState>()(
         fontSize: state.fontSize,
         detailFontSize: state.detailFontSize,
         detailLineHeight: state.detailLineHeight,
+        libraryViewMode: state.libraryViewMode,
         pinnedFonts: state.pinnedFonts,
         pinnedGoogleFonts: state.pinnedGoogleFonts,
         previewFontSize: state.previewFontSize,
         previewLineHeight: state.previewLineHeight,
-        previewLinePadding: state.previewLinePadding,
+        previewTopSpace: state.previewTopSpace,
         previewMaxWidth: state.previewMaxWidth,
         previewAlign: state.previewAlign,
         previewTextColorId: state.previewTextColorId,
         previewBgColorId: state.previewBgColorId,
+        previewBlocks: state.previewBlocks,
       }),
+      merge: (persisted, current) => {
+        const raw = (persisted as Partial<FontStoreState> | undefined) ?? {};
+        const candidateBlocks = raw.previewBlocks;
+        const hasValidBlocks =
+          Array.isArray(candidateBlocks) &&
+          candidateBlocks.length > 0 &&
+          candidateBlocks.every(
+            (b) =>
+              b &&
+              typeof b.id === 'string' &&
+              (b.role === 'title' ||
+                b.role === 'heading' ||
+                b.role === 'subheading' ||
+                b.role === 'paragraph') &&
+              typeof b.text === 'string' &&
+              typeof b.spaceAfter === 'number'
+          );
+        const mergedBlocks: PreviewBlock[] = hasValidBlocks
+          ? (candidateBlocks as PreviewBlock[])
+          : DEFAULT_PREVIEW_BLOCKS;
+        return {
+          ...current,
+          ...raw,
+          libraryViewMode:
+            raw.libraryViewMode === 'grid' || raw.libraryViewMode === 'list'
+              ? raw.libraryViewMode
+              : current.libraryViewMode,
+          previewTopSpace:
+            typeof raw.previewTopSpace === 'number' ? raw.previewTopSpace : current.previewTopSpace,
+          previewBlocks: mergedBlocks,
+        };
+      },
     }
   )
 );

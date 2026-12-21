@@ -9,6 +9,7 @@ import type {
   DuplicateGroup,
   FontFilterFacets,
   FontItem,
+  FontLicense,
   SourceFolder,
   Tag,
 } from '@shared/types';
@@ -21,6 +22,7 @@ import {
   refreshWindowsInstalledFlags,
   setBatchActivationAsync,
 } from './activation';
+import { readBackupFromFile, syncWithFile, writeBackupToFile } from './backup';
 import { buildFontQuery, getDb, getSettings, updateSettings } from './db';
 import { FONT_CATEGORIES, getFontGlyphs } from './fonts';
 import { pruneInactiveGoogleFontsCache } from './googleCache';
@@ -71,7 +73,13 @@ const getFontsSchema = z
     foundry: z.string().nullable().optional(),
     collectionId: z.number().int().nullable().optional(),
     tagId: z.number().int().nullable().optional(),
+    tagIds: z.array(z.number().int().positive()).optional(),
+    tagMatchMode: z.enum(['any', 'all']).optional(),
     folderId: z.number().int().nullable().optional(),
+    xHeight: z.enum(['low', 'medium', 'tall', '']).optional(),
+    capHeight: z.enum(['short', 'standard', 'tall', '']).optional(),
+    contrast: z.enum(['monoline', 'low', 'medium', 'high', '']).optional(),
+    licenseFilter: z.enum(['managed', 'expiring', 'over-limit', '']).optional(),
     favoritesOnly: z.boolean().nullable().optional(),
     activatedOnly: z.boolean().nullable().optional(),
     duplicatesOnly: z.boolean().nullable().optional(),
@@ -85,6 +93,7 @@ const getGlyphsSchema = z.object({
   offset: z.number().int().nonnegative().optional().default(0),
   limit: z.number().int().positive().max(1000).optional().default(256),
   search: z.string().optional().default(''),
+  includeUnencoded: z.boolean().optional().default(false),
 });
 
 const createCollectionSchema = z.object({
@@ -128,6 +137,19 @@ const settingsUpdateSchema = z.object({
   checkUpdatesOnStartup: z.boolean().optional(),
   showVariantsSeparately: z.boolean().optional(),
   keepGoogleFontsCachedAfterDeactivate: z.boolean().optional(),
+  minimizeToTray: z.boolean().optional(),
+  syncFilePath: z.string().optional(),
+  autoSyncCollections: z.boolean().optional(),
+});
+
+const licenseUpsertSchema = z.object({
+  font_family: z.string().trim().min(1),
+  license_type: z.enum(['Open Source', 'Commercial', 'Trial', 'Custom']),
+  seats_total: z.number().int().nonnegative().nullable(),
+  seats_used: z.number().int().nonnegative().nullable(),
+  expires_at: z.string().nullable(),
+  vendor: z.string().nullable(),
+  notes: z.string().nullable(),
 });
 
 export function getDiagnosticsInfo(): DiagnosticsInfo {
@@ -212,8 +234,22 @@ export function openIssuePage(): string {
   return url;
 }
 
-export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {
+export function registerIpcHandlers(
+  getMainWindow: () => BrowserWindow | null,
+  options?: { onTraySettingChange?: (enabled: boolean) => void }
+): void {
   const db = getDb();
+
+  const triggerAutoSync = () => {
+    try {
+      const current = getSettings(db);
+      if (current.autoSyncCollections && current.syncFilePath.trim()) {
+        writeBackupToFile(db, current.syncFilePath.trim());
+      }
+    } catch {
+      // Non-fatal background sync guard
+    }
+  };
 
   const sendToRenderer = (channel: string, data: unknown) => {
     const win = getMainWindow();
@@ -318,6 +354,9 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       validated.deactivateOnQuit !== undefined
     ) {
       syncLoginItemSettings(updated);
+    }
+    if (validated.minimizeToTray !== undefined) {
+      options?.onTraySettingChange?.(updated.minimizeToTray);
     }
     if (validated.keepGoogleFontsCachedAfterDeactivate === false) {
       pruneInactiveGoogleFontsCache(db, { force: true });
@@ -481,11 +520,12 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     const widthSet = new Set<number>();
     const foundrySet = new Set<string>();
     const langSet = new Set<string>();
+    const contrastSet = new Set<string>();
     let totalCount = 0;
 
     const stmt = db.prepare(
       `
-      SELECT category, subfamily, weight, width, foundry, languages
+      SELECT category, subfamily, weight, width, foundry, languages, contrast_level
       FROM fonts f
       WHERE f.is_corrupt = 0
         AND (f.is_google_font = 0 OR EXISTS (SELECT 1 FROM activation_state a WHERE a.font_id = f.id))
@@ -498,6 +538,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       width: number | null;
       foundry: string | null;
       languages: string | null;
+      contrast_level: string | null;
     }>) {
       totalCount++;
       if (row.category) categorySet.add(row.category);
@@ -505,6 +546,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       if (row.weight != null) weightSet.add(row.weight);
       if (row.width != null) widthSet.add(row.width);
       if (row.foundry) foundrySet.add(row.foundry);
+      if (row.contrast_level) contrastSet.add(row.contrast_level);
       if (row.languages) {
         try {
           const arr = JSON.parse(row.languages) as string[];
@@ -548,6 +590,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       widths: Array.from(widthSet).sort((a, b) => a - b),
       foundries: Array.from(foundrySet).sort(),
       languages: Array.from(langSet).sort(),
+      contrastLevels: ['monoline', 'low', 'medium', 'high'].filter((c) => contrastSet.has(c)),
       totalCount,
       corruptCount,
       duplicateCount,
@@ -582,7 +625,8 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
         validated.faceIndex,
         validated.offset,
         validated.limit,
-        validated.search
+        validated.search,
+        validated.includeUnencoded
       );
     } catch (err) {
       logError('Glyph inspection error:', err);
@@ -682,6 +726,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     if (fontRow?.is_google_font === 1) {
       toggleGoogleFontFavorite(fontRow.gfam, add);
     }
+    triggerAutoSync();
     return { success: true };
   });
 
@@ -813,6 +858,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     const result = db
       .prepare(`INSERT INTO collections (name, parent_id) VALUES (?, ?)`)
       .run(validated.name, validated.parentId ?? null);
+    triggerAutoSync();
     return {
       id: Number(result.lastInsertRowid),
       name: validated.name,
@@ -839,12 +885,14 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     if (updates.length === 0) return { success: true };
     params.push(validated.id);
     db.prepare(`UPDATE collections SET ${updates.join(', ')} WHERE id = ?`).run(params);
+    triggerAutoSync();
     return { success: true };
   });
 
   ipcMain.handle('collections:remove', async (_, payload: unknown) => {
     const validated = idSchema.parse(payload);
     db.prepare(`DELETE FROM collections WHERE id = ?`).run(validated.id);
+    triggerAutoSync();
     return { success: true };
   });
 
@@ -868,6 +916,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       validated.collectionId,
       validated.fontId
     );
+    triggerAutoSync();
     return { success: true };
   });
 
@@ -877,6 +926,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       validated.collectionId,
       validated.fontId
     );
+    triggerAutoSync();
     return { success: true };
   });
 
@@ -890,6 +940,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     const result = db
       .prepare(`INSERT INTO tags (name, color) VALUES (?, ?)`)
       .run(validated.name, validated.color ?? null);
+    triggerAutoSync();
     return {
       id: Number(result.lastInsertRowid),
       name: validated.name,
@@ -912,12 +963,14 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     if (updates.length === 0) return { success: true };
     params.push(validated.id);
     db.prepare(`UPDATE tags SET ${updates.join(', ')} WHERE id = ?`).run(params);
+    triggerAutoSync();
     return { success: true };
   });
 
   ipcMain.handle('tags:remove', async (_, payload: unknown) => {
     const validated = idSchema.parse(payload);
     db.prepare(`DELETE FROM tags WHERE id = ?`).run(validated.id);
+    triggerAutoSync();
     return { success: true };
   });
 
@@ -927,6 +980,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       validated.fontId,
       validated.tagId
     );
+    triggerAutoSync();
     return { success: true };
   });
 
@@ -936,6 +990,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       validated.fontId,
       validated.tagId
     );
+    triggerAutoSync();
     return { success: true };
   });
 
@@ -966,6 +1021,117 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
         add: z.boolean(),
       })
       .parse(payload);
-    return { success: toggleGoogleFontFavorite(family, add) };
+    const success = toggleGoogleFontFavorite(family, add);
+    triggerAutoSync();
+    return { success };
+  });
+
+  // Font License & Seat Tracker
+  ipcMain.handle('licenses:list', async () => {
+    return db
+      .prepare(`SELECT * FROM font_licenses ORDER BY font_family COLLATE NOCASE`)
+      .all() as FontLicense[];
+  });
+
+  ipcMain.handle('licenses:get', async (_, fontFamily: unknown) => {
+    const parsedFamily = z.string().min(1).parse(fontFamily);
+    return (
+      (db
+        .prepare(`SELECT * FROM font_licenses WHERE font_family = ?`)
+        .get(parsedFamily) as FontLicense) || null
+    );
+  });
+
+  ipcMain.handle('licenses:upsert', async (_, payload: unknown) => {
+    const validated = licenseUpsertSchema.parse(payload);
+    db.prepare(
+      `
+      INSERT INTO font_licenses (
+        font_family, license_type, seats_total, seats_used, expires_at, vendor, notes, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      ON CONFLICT(font_family) DO UPDATE SET
+        license_type = excluded.license_type,
+        seats_total = excluded.seats_total,
+        seats_used = excluded.seats_used,
+        expires_at = excluded.expires_at,
+        vendor = excluded.vendor,
+        notes = excluded.notes,
+        updated_at = datetime('now')
+    `
+    ).run(
+      validated.font_family,
+      validated.license_type,
+      validated.seats_total,
+      validated.seats_used,
+      validated.expires_at,
+      validated.vendor,
+      validated.notes
+    );
+    triggerAutoSync();
+    return db
+      .prepare(`SELECT * FROM font_licenses WHERE font_family = ?`)
+      .get(validated.font_family) as FontLicense;
+  });
+
+  ipcMain.handle('licenses:remove', async (_, fontFamily: unknown) => {
+    const parsedFamily = z.string().min(1).parse(fontFamily);
+    db.prepare(`DELETE FROM font_licenses WHERE font_family = ?`).run(parsedFamily);
+    triggerAutoSync();
+    return { success: true };
+  });
+
+  // Backup Export / Import & Cloud Sync File
+  ipcMain.handle('backup:export', async () => {
+    const win = getMainWindow();
+    const opts: Electron.SaveDialogOptions = {
+      title: 'Export Fontastic Library Backup',
+      defaultPath: 'fontastic-backup.json',
+      filters: [{ name: 'JSON Backup', extensions: ['json'] }],
+    };
+    const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+    if (res.canceled || !res.filePath) {
+      return { canceled: true };
+    }
+    writeBackupToFile(db, res.filePath);
+    return { canceled: false, path: res.filePath };
+  });
+
+  ipcMain.handle('backup:import', async () => {
+    const win = getMainWindow();
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Import Fontastic Library Backup',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON Backup', extensions: ['json'] }],
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    if (res.canceled || res.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    const summary = readBackupFromFile(db, res.filePaths[0]);
+    return { canceled: false, summary };
+  });
+
+  ipcMain.handle('backup:pick-sync-file', async () => {
+    const win = getMainWindow();
+    const opts: Electron.SaveDialogOptions = {
+      title: 'Choose Cloud Sync File (Dropbox / OneDrive / Google Drive / Local)',
+      defaultPath: 'fontastic-sync.json',
+      filters: [{ name: 'JSON Sync File', extensions: ['json'] }],
+    };
+    const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+    if (res.canceled || !res.filePath) {
+      return { canceled: true };
+    }
+    updateSettings(db, { syncFilePath: res.filePath });
+    return { canceled: false, path: res.filePath };
+  });
+
+  ipcMain.handle('backup:sync-now', async () => {
+    const current = getSettings(db);
+    if (!current.syncFilePath.trim()) {
+      return { success: false, message: 'No sync file configured yet' };
+    }
+    const summary = syncWithFile(db, current.syncFilePath.trim());
+    return { success: true, summary };
   });
 }

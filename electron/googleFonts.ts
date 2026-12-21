@@ -573,12 +573,14 @@ export async function downloadGoogleFont(
         source_folder_id, file_path, file_name, face_index, file_size, mtime, content_hash,
         family, subfamily, full_name, postscript_name, weight, width, italic,
         is_variable, axes, glyph_count, foundry, license, designer, copyright, version_str,
-        features, languages, category, is_corrupt, error_message, is_google_font, google_family, updated_at
+        features, languages, category, x_height_ratio, cap_height_ratio, contrast_level,
+        is_corrupt, error_message, is_google_font, google_family, updated_at
       ) VALUES (
         @source_folder_id, @file_path, @file_name, @face_index, @file_size, @mtime, @content_hash,
         @family, @subfamily, @full_name, @postscript_name, @weight, @width, @italic,
         @is_variable, @axes, @glyph_count, @foundry, @license, @designer, @copyright, @version_str,
-        @features, @languages, @category, @is_corrupt, @error_message, @is_google_font, @google_family, datetime('now')
+        @features, @languages, @category, @x_height_ratio, @cap_height_ratio, @contrast_level,
+        @is_corrupt, @error_message, @is_google_font, @google_family, datetime('now')
       )
       ON CONFLICT(source_folder_id, file_path, face_index) DO UPDATE SET
         file_size = excluded.file_size,
@@ -586,6 +588,9 @@ export async function downloadGoogleFont(
         content_hash = excluded.content_hash,
         license = excluded.license,
         category = COALESCE(NULLIF(excluded.category, ''), fonts.category),
+        x_height_ratio = excluded.x_height_ratio,
+        cap_height_ratio = excluded.cap_height_ratio,
+        contrast_level = excluded.contrast_level,
         is_google_font = 1,
         google_family = excluded.google_family,
         updated_at = datetime('now')

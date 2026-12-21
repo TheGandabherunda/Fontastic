@@ -88,8 +88,9 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(page.getByRole('button', { name: 'Toggle Developer Tools' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Toggle Font Inspector' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Filters', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Grid view' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'List view' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Grid view' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'List view' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'SuperSearch filters' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
     await expect(
       page
@@ -157,22 +158,41 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     const footerPreviewBox = await footerPreviewBtn.boundingBox();
     expect(compareBox && footerPreviewBox && compareBox.x < footerPreviewBox.x).toBe(true);
 
-    // Verify Footer Compare opens Compare screen using footer sample text and no extra controls
+    // Verify Footer Compare opens Compare screen with Add Fonts button + centered multi-select modal
     await footerCompareBtn.click();
     const comparePane = page.getByTestId('compare-screen-view');
     await expect(comparePane).toBeVisible();
     await expect(comparePane.getByRole('textbox')).toHaveCount(0);
     await expect(comparePane.getByRole('slider')).toHaveCount(0);
     await expect(comparePane.getByText('No fonts added yet')).toBeVisible();
-    await page.getByRole('button', { name: 'Add font to compare' }).click();
-    await page
-      .getByRole('option', { name: /TestFont/i })
-      .first()
-      .click();
+
+    const addFontsBtn = comparePane.getByRole('button', { name: 'Add fonts to compare' });
+    await expect(addFontsBtn.locator('svg')).toHaveCount(0);
+    await addFontsBtn.click();
+    const pickerDialog = page.getByRole('dialog', { name: 'Select fonts to compare' });
+    await expect(pickerDialog).toBeVisible();
+    const dialogBox = await pickerDialog.boundingBox();
+    expect(dialogBox && Math.abs(dialogBox.x + dialogBox.width / 2 - winWidth / 2) < 24).toBe(true);
+    const modalCompareBtn = pickerDialog.getByRole('button', { name: /^Compare$/ });
+    await expect(modalCompareBtn).toBeDisabled();
+    await expect(modalCompareBtn.locator('svg')).toHaveCount(0);
+    const modalCompareBox = await modalCompareBtn.boundingBox();
+    expect(
+      dialogBox &&
+        modalCompareBox &&
+        modalCompareBox.x > dialogBox.x + dialogBox.width / 2 &&
+        modalCompareBox.y < dialogBox.y + 80
+    ).toBe(true);
+
+    // Select multiple fonts via circular add buttons across local + Google search
+    await pickerDialog.getByRole('button', { name: 'Select TestFont for compare' }).click();
+    await expect(pickerDialog.getByRole('button', { name: 'Compare (1)' })).toBeVisible();
+    await pickerDialog.getByRole('textbox', { name: 'Search fonts to compare' }).fill('Inter');
+    await pickerDialog.getByRole('button', { name: 'Select Inter for compare' }).click();
+    await pickerDialog.getByRole('button', { name: 'Compare (2)' }).click();
+    await expect(pickerDialog).toHaveCount(0);
+
     await expect(comparePane.getByText('TestFont').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Add font to compare' }).click();
-    await page.getByRole('textbox', { name: 'Add font to compare search' }).fill('Inter');
-    await page.getByRole('option', { name: /Inter · Google Fonts/i }).click();
     await expect(comparePane.getByText('Inter').first()).toBeVisible();
     await expect(
       comparePane.getByText('The quick brown fox jumps over the lazy dog 0123456789').first()
@@ -195,7 +215,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(firstListRow.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
     await expect(firstListRow.getByRole('button', { name: /Pin for compare/i })).toHaveCount(0);
 
-    // Open general Preview screen from Footer, pick font, test controls & Reset font to System Font
+    // Open general Preview screen from Footer, pick font, verify Figma-style controls & features
     await footerPreviewBtn.click();
     const previewPane = page.getByTestId('font-preview-view');
     await expect(previewPane).toBeVisible();
@@ -220,33 +240,154 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(previewPane.getByText('Optical balance across screens')).toBeVisible();
     await expect(previewPane.getByText('Structuring multi-scale layouts')).toBeVisible();
     await expect(previewPane.locator('input[type="color"]')).toHaveCount(0);
+    await expect(previewPane.getByRole('slider')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Heading font' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Body font' })).toBeVisible();
-    await expect(page.getByRole('slider', { name: 'Paragraph preview font size' })).toBeVisible();
-    await expect(page.getByRole('slider', { name: 'Paragraph preview line height' })).toBeVisible();
-    await expect(
-      page.getByRole('slider', { name: 'Paragraph preview line padding' })
-    ).toBeVisible();
-    await expect(page.getByRole('slider', { name: 'Paragraph preview max width' })).toBeVisible();
 
-    // Test manual entry & custom stepper arrows beside slider
-    const previewSizeInput = page.getByRole('spinbutton', {
-      name: 'Paragraph preview font size value',
+    // Test Figma numeric inputs (Size, Line height, Max width, Space Up, Space Down)
+    const previewSizeInput = previewPane.getByRole('spinbutton', {
+      name: 'Font size value',
+      exact: true,
     });
     await previewSizeInput.fill('24');
     await previewSizeInput.press('Enter');
-    await page.getByRole('button', { name: 'Increase paragraph preview font size' }).click();
-    await expect(previewSizeInput).toHaveValue('25');
+    await expect(previewSizeInput).toHaveValue('24');
+    await expect(
+      previewPane.getByRole('spinbutton', { name: 'Line height value', exact: true })
+    ).toBeVisible();
+    await expect(
+      previewPane.getByRole('spinbutton', { name: 'Max width value', exact: true })
+    ).toBeVisible();
 
-    // Select bold curated Text & Background colors + test Custom color input
-    await page
-      .getByRole('radiogroup', { name: 'Preview text color' })
-      .getByRole('radio', { name: 'Cobalt' })
-      .click();
-    await page
-      .getByRole('radiogroup', { name: 'Preview background color' })
-      .getByRole('radio', { name: 'Royal Navy' })
-      .click();
+    // Verify independent Up and Down paragraph spacing controls + full-height left grab & right delete
+    await expect(previewPane.locator('[data-block-id]').getByText(/↑|↓/)).toHaveCount(0);
+    const bodyPara = page.getByRole('textbox', { name: 'Editable Paragraph 1' });
+    await bodyPara.click();
+    await expect(previewPane.getByTestId('selected-paragraph-badge')).toHaveText('Paragraph 1');
+    const spaceUpInput = page.getByRole('spinbutton', {
+      name: 'Space above selected paragraph',
+    });
+    const spaceDownInput = page.getByRole('spinbutton', {
+      name: 'Space below selected paragraph',
+    });
+    await spaceUpInput.fill('36');
+    await spaceUpInput.press('Enter');
+    await spaceDownInput.fill('44');
+    await spaceDownInput.press('Enter');
+    const prevGapHeight = await previewPane
+      .locator('[data-block-gap-for="craft-subheading"]')
+      .evaluate((el) => window.getComputedStyle(el).height);
+    const bodyGapHeight = await previewPane
+      .locator('[data-block-gap-for="craft-body"]')
+      .evaluate((el) => window.getComputedStyle(el).height);
+    expect(prevGapHeight).toBe('36px');
+    expect(bodyGapHeight).toBe('44px');
+
+    const bodyBlockEl = previewPane.locator('[data-block-id="craft-body"]');
+    const bodyBlockBox = await bodyBlockEl.boundingBox();
+    const dragHandle = previewPane.getByRole('button', {
+      name: 'Drag Paragraph 1 to reorder',
+    });
+    const removeBtn = previewPane.getByRole('button', {
+      name: 'Remove Paragraph 1',
+    });
+    const handleBox = await dragHandle.boundingBox();
+    const removeBox = await removeBtn.boundingBox();
+    expect(bodyBlockBox && handleBox && removeBox).toBeTruthy();
+    expect(Math.abs(handleBox!.height - bodyBlockBox!.height) <= 2).toBe(true);
+    expect(handleBox!.x < bodyBlockBox!.x).toBe(true);
+    expect(removeBox!.x >= bodyBlockBox!.x + bodyBlockBox!.width).toBe(true);
+
+    // Drag Paragraph 1 down past Paragraph 2 and verify DOM order reorders cleanly
+    const targetBlockBox = await previewPane
+      .locator('[data-block-id="hierarchy-body"]')
+      .boundingBox();
+    expect(targetBlockBox).toBeTruthy();
+    await page.mouse.move(
+      handleBox!.x + handleBox!.width / 2,
+      handleBox!.y + handleBox!.height / 2
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      handleBox!.x + handleBox!.width / 2,
+      targetBlockBox!.y + targetBlockBox!.height - 6,
+      { steps: 12 }
+    );
+    await page.mouse.up();
+    const reorderedIds = await previewPane
+      .locator('[data-block-id]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-block-id')));
+    expect(reorderedIds.indexOf('craft-body')).toBeGreaterThan(
+      reorderedIds.indexOf('hierarchy-body')
+    );
+
+    // Hover at top, between paragraphs, and at bottom (only add icon buttons, no side lines)
+    const topZone = previewPane.getByTestId('preview-canvas-top-add');
+    const topAddBtn = topZone.getByRole('button', { name: 'Add paragraph at top' });
+    await expect(topZone.locator('.h-px')).toHaveCount(0);
+    await topZone.hover();
+    await expect(topAddBtn).toBeVisible();
+    await topAddBtn.click();
+    await page.keyboard.type('Top Inserted Paragraph');
+    await expect(previewPane.getByText('Top Inserted Paragraph')).toBeVisible();
+    const firstBlockText = await previewPane.locator('[data-block-id]').first().innerText();
+    expect(firstBlockText).toContain('Top Inserted Paragraph');
+
+    const betweenGap = previewPane.locator('[data-block-gap-for="craft-heading"]');
+    await expect(betweenGap.locator('.h-px')).toHaveCount(0);
+    await betweenGap.hover();
+    const betweenAddBtn = betweenGap.getByRole('button', {
+      name: 'Insert paragraph after Heading 1',
+    });
+    await expect(betweenAddBtn).toBeVisible();
+    await betweenAddBtn.click();
+    await page.keyboard.type('Inserted Between Headings');
+    await expect(previewPane.getByText('Inserted Between Headings')).toBeVisible();
+    const idsAfterBetween = await previewPane
+      .locator('[data-block-id]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-block-id')));
+    expect(idsAfterBetween.indexOf('craft-heading') + 2).toBe(
+      idsAfterBetween.indexOf('craft-subheading')
+    );
+
+    // Bottom add button: only icon-only Add paragraph button exists and stays hidden until hovered
+    await expect(previewPane.getByRole('button', { name: 'Add heading' })).toHaveCount(0);
+    const bottomZone = previewPane.getByTestId('preview-canvas-bottom-add');
+    await expect(bottomZone.locator('.h-px')).toHaveCount(0);
+    const bottomAddBtn = bottomZone.getByRole('button', { name: 'Add paragraph' });
+    await expect(bottomAddBtn).toHaveText('');
+    await expect(bottomAddBtn.locator('svg')).toHaveCount(1);
+    await previewSizeInput.hover();
+    const unhoveredOpacity = await bottomAddBtn.evaluate((el) =>
+      parseFloat(window.getComputedStyle(el.parentElement!).opacity)
+    );
+    expect(unhoveredOpacity).toBe(0);
+
+    await bottomZone.hover();
+    await expect(bottomAddBtn).toBeVisible();
+    await bottomAddBtn.click();
+    await page.keyboard.type('New Added Specimen Paragraph');
+    await expect(previewPane.getByText('New Added Specimen Paragraph')).toBeVisible();
+
+    // Verify White and Black swatches exist in both Text and Background palettes without duplicate visual swatches + Custom color
+    const textColorGroup = page.getByRole('radiogroup', { name: 'Preview text color' });
+    const bgColorGroup = page.getByRole('radiogroup', { name: 'Preview background color' });
+    await expect(textColorGroup.getByRole('radio', { name: 'White' })).toBeVisible();
+    await expect(textColorGroup.getByRole('radio', { name: 'Black' })).toBeVisible();
+    await expect(bgColorGroup.getByRole('radio', { name: 'White' })).toBeVisible();
+    await expect(bgColorGroup.getByRole('radio', { name: 'Black' })).toBeVisible();
+
+    for (const group of [textColorGroup, bgColorGroup]) {
+      const swatchPaints = await group
+        .getByRole('radio')
+        .evaluateAll((els) => els.map((el) => window.getComputedStyle(el).backgroundColor));
+      expect(new Set(swatchPaints).size).toBe(swatchPaints.length);
+    }
+
+    await bgColorGroup.getByRole('radio', { name: 'Black' }).click();
+    await textColorGroup.getByRole('radio', { name: 'White' }).click();
+    await textColorGroup.getByRole('radio', { name: 'Cobalt' }).click();
+    await bgColorGroup.getByRole('radio', { name: 'Royal Navy' }).click();
     await page.getByRole('button', { name: 'Custom preview background color' }).click();
     const customBgHex = page.getByRole('textbox', {
       name: 'Custom preview background color hex',
@@ -269,8 +410,8 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
       'aria-pressed',
       'true'
     );
-    const bodyPara = page.getByRole('textbox', { name: 'Editable paragraph craft' });
-    const justifyCheck = await bodyPara.evaluate((el) => {
+    const justifyBlock = previewPane.locator('[data-block-id="hierarchy-body"] p');
+    const justifyCheck = await justifyBlock.evaluate((el) => {
       const style = window.getComputedStyle(el);
       const box = el.getBoundingClientRect();
       const range = document.createRange();
@@ -285,7 +426,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     expect(justifyCheck.firstLineRightGap).toBeLessThan(8);
 
     // Edit text inline directly inside the preview specimen canvas, then Reset everything cleanly
-    const editableTitle = page.getByRole('textbox', { name: 'Editable preview title' });
+    const editableTitle = page.getByRole('textbox', { name: 'Editable Title' });
     await editableTitle.click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Custom Headline Edit');
@@ -293,6 +434,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
 
     await page.getByRole('button', { name: 'Reset preview' }).click();
     await expect(previewPane.getByText('Principles of Digital Typography')).toBeVisible();
+    await expect(previewPane.getByText('New Added Specimen Paragraph')).toHaveCount(0);
     await expect(previewSizeInput).toHaveValue('20');
     await expect(page.getByRole('button', { name: 'Align left', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -301,12 +443,12 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(
       page
         .getByRole('radiogroup', { name: 'Preview text color' })
-        .getByRole('radio', { name: 'Default' })
+        .getByRole('radio', { name: 'Black' })
     ).toHaveAttribute('aria-checked', 'true');
     await expect(
       page
         .getByRole('radiogroup', { name: 'Preview background color' })
-        .getByRole('radio', { name: 'Default' })
+        .getByRole('radio', { name: 'White' })
     ).toHaveAttribute('aria-checked', 'true');
 
     await backBtn.click();
@@ -359,15 +501,55 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(page.getByText(/Weight 700/i).first()).toBeVisible();
     await expect(page.getByText(/Weights & Variants/i)).toBeVisible();
 
+    await page.getByRole('button', { name: 'Waterfall', exact: true }).click();
+    const waterfallPane = page.getByTestId('waterfall-view');
+    await expect(waterfallPane).toBeVisible();
+    await expect(waterfallPane.getByText('10px', { exact: true })).toBeVisible();
+    await expect(waterfallPane.getByText('72px', { exact: true })).toBeVisible();
+    await page.getByLabel('Waterfall custom sample text').fill('Waterfall Scale Check');
+    await expect(waterfallPane.getByText('Waterfall Scale Check').first()).toBeVisible();
+
     await page.getByRole('button', { name: 'Glyphs', exact: true }).click();
     await expect(page.getByPlaceholder(/Filter by hex/i)).toBeVisible();
+    const alternatesBtn = page.getByRole('button', { name: 'Include unencoded alternate glyphs' });
+    await expect(alternatesBtn).toBeVisible();
+    await alternatesBtn.click();
+    await expect(alternatesBtn).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByRole('button', { name: 'Info', exact: true }).click();
     await expect(page.getByText('Fontastic Test Foundry', { exact: true })).toBeVisible();
+    const licenseSection = page.getByTestId('font-license-tracker');
+    await licenseSection.getByRole('button', { name: 'Track License' }).click();
+    await licenseSection.getByLabel('Seats used').fill('6');
+    await licenseSection.getByLabel('Total seats').fill('5');
+    await licenseSection.getByRole('button', { name: 'Save License' }).click();
+    await expect(licenseSection.getByText('Over Seat Limit (6/5)')).toBeVisible();
 
     await backBtn.click();
     await expect(backBtn).toHaveCount(0);
     await expect(page.getByText('TestFont').first()).toBeVisible();
+
+    // Verify Grid view <-> List view toggle and SuperSearch metric filters
+    await page.getByRole('button', { name: 'Grid view' }).click();
+    await expect(page.getByTestId('fonts-grid-view')).toBeVisible();
+    await page.getByRole('button', { name: 'List view' }).click();
+    await expect(page.getByTestId('fonts-list-view')).toBeVisible();
+
+    await page.getByRole('button', { name: 'SuperSearch filters' }).click();
+    const superSearchPanel = page.getByTestId('supersearch-panel');
+    await expect(superSearchPanel).toBeVisible();
+    await expect(
+      superSearchPanel.getByRole('button', { name: 'Filter by x-height' })
+    ).toBeVisible();
+    await expect(
+      superSearchPanel.getByRole('button', { name: 'Filter by stroke contrast' })
+    ).toBeVisible();
+    await superSearchPanel.getByRole('button', { name: 'Filter by license status' }).click();
+    await page.getByRole('option', { name: 'Over Seat Limit' }).click();
+    await expect(page.getByText('TestFont').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await page.getByRole('button', { name: 'SuperSearch filters' }).click();
+    await expect(superSearchPanel).toHaveCount(0);
 
     // Verify Breadcrumbs contain zero icons
     expect(await breadcrumb.locator('svg').count()).toBe(0);
@@ -519,6 +701,13 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(settingsPane.getByText(/Deactivate all fonts on quit/i)).toBeVisible();
     await expect(settingsPane.getByText(/Show weights & styles separately/i)).toBeVisible();
     await expect(settingsPane.getByText(/Keep deactivated Google Fonts cached/i)).toBeVisible();
+    await expect(settingsPane.getByText(/Minimize to system tray on close/i)).toBeVisible();
+    const backupSyncSection = settingsPane.getByTestId('backup-sync-section');
+    await expect(backupSyncSection).toBeVisible();
+    await expect(backupSyncSection.getByRole('button', { name: 'Export Backup' })).toBeVisible();
+    await expect(backupSyncSection.getByRole('button', { name: 'Import Backup' })).toBeVisible();
+    await expect(backupSyncSection.getByRole('button', { name: 'Choose Sync File' })).toBeVisible();
+    await expect(backupSyncSection.getByRole('button', { name: 'Sync Now' })).toBeDisabled();
     await expect(settingsPane.getByText(/^Fontastic v/i)).toBeVisible();
     await expect(settingsPane.getByText(/Folders: \d+/i)).toHaveCount(0);
     await settingsPane.getByRole('button', { name: 'dark', exact: true }).click();
@@ -541,6 +730,13 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     expect(darkToast.rgba[1]).toBeGreaterThan(darkToast.rgba[2]);
     await toastStatus.getByRole('button', { name: 'Dismiss notification' }).click();
     await expect(toastStatus).toHaveCount(0);
+    await settingsPane.getByRole('button', { name: 'Check for Updates' }).click();
+    await expect(settingsPane.getByText(/already on the latest build/i)).toBeVisible();
+    const updateToast = page
+      .getByRole('status')
+      .filter({ hasText: /already on the latest build/i });
+    await expect(updateToast).toBeVisible();
+    await updateToast.getByRole('button', { name: 'Dismiss notification' }).click();
     await settingsPane.getByRole('button', { name: 'light', exact: true }).click();
     await expect(page.locator('html')).toHaveClass(/light/);
     await backBtn.click();

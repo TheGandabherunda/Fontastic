@@ -47,6 +47,28 @@ export interface FontItem {
   google_family: string | null;
   installed_in_windows: number;
   category?: string | null;
+  x_height_ratio?: number | null;
+  cap_height_ratio?: number | null;
+  contrast_level?: string | null;
+}
+
+export interface FontLicense {
+  font_family: string;
+  license_type: 'Open Source' | 'Commercial' | 'Trial' | 'Custom';
+  seats_total: number | null;
+  seats_used: number | null;
+  expires_at: string | null;
+  vendor: string | null;
+  notes: string | null;
+  updated_at?: string;
+}
+
+export interface LibraryBackupSummary {
+  collectionsAdded: number;
+  tagsAdded: number;
+  linksRestored: number;
+  licensesRestored: number;
+  googleFavoritesRestored: number;
 }
 
 export interface Collection {
@@ -74,7 +96,13 @@ export interface FontFilters {
   foundry: string;
   collectionId: number | null;
   tagId: number | null;
+  tagIds?: number[];
+  tagMatchMode?: 'any' | 'all';
   folderId: number | null;
+  xHeight?: 'low' | 'medium' | 'tall' | '';
+  capHeight?: 'short' | 'standard' | 'tall' | '';
+  contrast?: 'monoline' | 'low' | 'medium' | 'high' | '';
+  licenseFilter?: 'managed' | 'expiring' | 'over-limit' | '';
   favoritesOnly?: boolean;
   activatedOnly?: boolean;
   duplicatesOnly?: boolean;
@@ -89,6 +117,7 @@ export interface FontFilterFacets {
   widths: number[];
   foundries: string[];
   languages: string[];
+  contrastLevels?: string[];
   totalCount: number;
   corruptCount: number;
   duplicateCount: number;
@@ -130,11 +159,24 @@ export interface ActivationProgressEvent {
   done: boolean;
 }
 
+export interface GlyphBBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  unitsPerEm: number;
+}
+
 export interface GlyphInfo {
   codePoint: number;
   char: string;
   hex: string;
   category: string;
+  glyphId?: number;
+  name?: string | null;
+  isUnencoded?: boolean;
+  svgPath?: string | null;
+  bbox?: GlyphBBox | null;
 }
 
 export interface GlyphPage {
@@ -173,6 +215,9 @@ export interface AppSettings {
   checkUpdatesOnStartup: boolean;
   showVariantsSeparately: boolean;
   keepGoogleFontsCachedAfterDeactivate: boolean;
+  minimizeToTray: boolean;
+  syncFilePath: string;
+  autoSyncCollections: boolean;
 }
 
 export interface DiagnosticsInfo {
@@ -255,7 +300,8 @@ export interface FontasticAPI {
       faceIndex?: number,
       offset?: number,
       limit?: number,
-      search?: string
+      search?: string,
+      includeUnencoded?: boolean
     ) => Promise<GlyphPage>;
     corrupt: () => Promise<FontItem[]>;
     duplicates: () => Promise<DuplicateGroup[]>;
@@ -298,6 +344,18 @@ export interface FontasticAPI {
     removeCache: (family: string) => Promise<{ success: boolean }>;
     listFavorites: () => Promise<string[]>;
     toggleFavorite: (family: string, add: boolean) => Promise<{ success: boolean }>;
+  };
+  licenses: {
+    list: () => Promise<FontLicense[]>;
+    get: (fontFamily: string) => Promise<FontLicense | null>;
+    upsert: (license: FontLicense) => Promise<FontLicense>;
+    remove: (fontFamily: string) => Promise<{ success: boolean }>;
+  };
+  backup: {
+    exportToFile: () => Promise<{ canceled: boolean; path?: string }>;
+    importFromFile: () => Promise<{ canceled: boolean; summary?: LibraryBackupSummary }>;
+    pickSyncFile: () => Promise<{ canceled: boolean; path?: string }>;
+    syncNow: () => Promise<{ success: boolean; summary?: LibraryBackupSummary; message?: string }>;
   };
   on: {
     scanProgress: (cb: (event: ScanProgressEvent) => void) => () => void;

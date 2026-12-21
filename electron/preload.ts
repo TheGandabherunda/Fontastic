@@ -4,6 +4,7 @@ import type {
   AppSettings,
   FontasticAPI,
   FontFilters,
+  FontLicense,
   ScanProgressEvent,
   UpdateStatusEvent,
   WatchEvent,
@@ -56,8 +57,22 @@ const api: FontasticAPI = {
     facets: () => ipcRenderer.invoke('fonts:facets'),
     getById: (id: number) => ipcRenderer.invoke('fonts:get-by-id', id),
     getFamily: (family: string) => ipcRenderer.invoke('fonts:get-family', family),
-    getGlyphs: (filePath: string, faceIndex = 0, offset = 0, limit = 256, search = '') =>
-      ipcRenderer.invoke('fonts:get-glyphs', { filePath, faceIndex, offset, limit, search }),
+    getGlyphs: (
+      filePath: string,
+      faceIndex = 0,
+      offset = 0,
+      limit = 256,
+      search = '',
+      includeUnencoded = false
+    ) =>
+      ipcRenderer.invoke('fonts:get-glyphs', {
+        filePath,
+        faceIndex,
+        offset,
+        limit,
+        search,
+        includeUnencoded,
+      }),
     corrupt: () => ipcRenderer.invoke('fonts:corrupt'),
     duplicates: () => ipcRenderer.invoke('fonts:duplicates'),
     getTags: (fontId: number) => ipcRenderer.invoke('fonts:get-tags', fontId),
@@ -112,6 +127,18 @@ const api: FontasticAPI = {
     listFavorites: () => ipcRenderer.invoke('google-fonts:list-favorites'),
     toggleFavorite: (family: string, add: boolean) =>
       ipcRenderer.invoke('google-fonts:toggle-favorite', { family, add }),
+  },
+  licenses: {
+    list: () => ipcRenderer.invoke('licenses:list'),
+    get: (fontFamily: string) => ipcRenderer.invoke('licenses:get', fontFamily),
+    upsert: (license: FontLicense) => ipcRenderer.invoke('licenses:upsert', license),
+    remove: (fontFamily: string) => ipcRenderer.invoke('licenses:remove', fontFamily),
+  },
+  backup: {
+    exportToFile: () => ipcRenderer.invoke('backup:export'),
+    importFromFile: () => ipcRenderer.invoke('backup:import'),
+    pickSyncFile: () => ipcRenderer.invoke('backup:pick-sync-file'),
+    syncNow: () => ipcRenderer.invoke('backup:sync-now'),
   },
   on: {
     scanProgress: (cb: (ev: ScanProgressEvent) => void) => subscribe('scan:progress', cb),
