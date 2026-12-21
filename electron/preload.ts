@@ -25,6 +25,7 @@ const api: FontasticAPI = {
     reportIssue: () => ipcRenderer.invoke('app:report-issue'),
     openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
     checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
+    downloadUpdate: () => ipcRenderer.invoke('app:download-update'),
     installUpdate: () => ipcRenderer.invoke('app:install-update'),
     isDevToolsEnabled: () => ipcRenderer.invoke('app:is-devtools-enabled'),
     toggleDevTools: () => ipcRenderer.invoke('app:toggle-devtools'),

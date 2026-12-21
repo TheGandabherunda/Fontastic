@@ -4,6 +4,7 @@ import type { WatchEvent } from '@shared/types';
 import { getDb } from './db';
 import { extractFontFacesMetadata } from './fonts';
 import { logWarn } from './logger';
+import { getGoogleFontsCacheDir, normalizeFsPath } from './paths';
 import { isFontFile } from './scanner';
 
 const watchers = new Map<number, FSWatcher>();
@@ -13,6 +14,10 @@ export function startWatcher(
   folderPath: string,
   onChange: (event: WatchEvent) => void
 ): void {
+  if (normalizeFsPath(folderPath) === normalizeFsPath(getGoogleFontsCacheDir())) {
+    return;
+  }
+
   if (watchers.has(folderId)) {
     stopWatcher(folderId);
   }
@@ -172,13 +177,19 @@ export function stopAllWatchers(): void {
   }
 }
 
+export function getActiveWatcherCount(): number {
+  return watchers.size;
+}
+
 export function startAllSavedWatchers(onChange: (event: WatchEvent) => void): void {
   const db = getDb();
+  const googleCacheNorm = normalizeFsPath(getGoogleFontsCacheDir());
   const folders = db.prepare(`SELECT id, path FROM source_folders`).all() as Array<{
     id: number;
     path: string;
   }>;
   for (const folder of folders) {
+    if (normalizeFsPath(folder.path) === googleCacheNorm) continue;
     startWatcher(folder.id, folder.path, onChange);
   }
 }

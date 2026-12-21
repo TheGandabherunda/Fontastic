@@ -1,6 +1,15 @@
 import React from 'react';
 import * as Switch from '@radix-ui/react-switch';
-import { Bug, Copy, Download, FolderOpen, PowerOff, RefreshCw, Settings } from 'lucide-react';
+import {
+  Bug,
+  Copy,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  PowerOff,
+  RefreshCw,
+  Settings,
+} from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '@/lib/api';
 import { applyThemeWithTransition } from '@/lib/themeTransition';
@@ -152,6 +161,12 @@ export function SettingsView() {
               onCheckedChange={(v) => void updateSettings({ reactivateOnLaunch: v })}
             />
             <SettingRow
+              label="Load active fonts on system startup"
+              description="Silently restore active fonts in the background when you sign in to Windows, without opening the Fontastic window."
+              checked={settings.loadActiveFontsOnSystemStartup}
+              onCheckedChange={(v) => void updateSettings({ loadActiveFontsOnSystemStartup: v })}
+            />
+            <SettingRow
               label="Deactivate all fonts on quit"
               description="Remove all session-activated fonts cleanly when exiting Fontastic."
               checked={settings.deactivateOnQuit}
@@ -249,7 +264,7 @@ export function SettingsView() {
           </div>
           {updateStatus && (
             <div
-              className={`rounded-xl p-2.5 text-xs ${
+              className={`space-y-2 rounded-xl p-2.5 text-xs ${
                 updateStatus.status === 'error'
                   ? 'bg-red-500/12 text-red-700 dark:text-red-300'
                   : updateStatus.status === 'downloaded' ||
@@ -259,9 +274,52 @@ export function SettingsView() {
                     : 'bg-amber-500/12 text-amber-800 dark:text-amber-300'
               }`}
             >
-              Update status: <span className="font-semibold">{updateStatus.status}</span>
-              {updateStatus.version ? ` (v${updateStatus.version})` : ''}
-              {updateStatus.message ? ` — ${updateStatus.message}` : ''}
+              <div>
+                Update status: <span className="font-semibold">{updateStatus.status}</span>
+                {updateStatus.version ? ` (v${updateStatus.version})` : ''}
+                {updateStatus.status === 'downloading' && updateStatus.progress !== undefined
+                  ? ` — ${updateStatus.progress}%`
+                  : ''}
+                {updateStatus.message ? ` — ${updateStatus.message}` : ''}
+              </div>
+              {(updateStatus.status === 'available' ||
+                updateStatus.status === 'downloaded' ||
+                updateStatus.status === 'error') && (
+                <div className="flex flex-wrap gap-2">
+                  {updateStatus.status === 'available' && (
+                    <button
+                      type="button"
+                      onClick={() => void api.app.downloadUpdate()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-[11px] font-medium text-background hover:opacity-90"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>Download Update</span>
+                    </button>
+                  )}
+                  {updateStatus.status === 'downloaded' && (
+                    <button
+                      type="button"
+                      onClick={() => void api.app.installUpdate()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-[11px] font-medium text-background hover:opacity-90"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>Restart &amp; Install</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void api.app.openExternal(
+                        'https://github.com/TheGandabherunda/Fontastic/releases/latest'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-background/60 px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-background"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Open Release Page</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>

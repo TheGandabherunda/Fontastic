@@ -10,11 +10,11 @@ import {
 import { closeDb, getDb, getSettings, runMigrations } from './db';
 import { backfillFontCategoriesAsync } from './fonts';
 import { pruneInactiveGoogleFontsCache } from './googleCache';
-import { getGoogleFontsCacheDir } from './googleFonts';
 import { registerIpcHandlers } from './ipc';
 import { initLogger, logError, logInfo, logWarn } from './logger';
-import { normalizeFsPath } from './paths';
+import { getGoogleFontsCacheDir, hasStartupReactivateFlag, normalizeFsPath } from './paths';
 import { hasDebugCliFlag, isProductionBuild } from './runtime';
+import { runHeadlessStartupReactivation, syncLoginItemSettings } from './startup';
 import { checkForUpdates, initAutoUpdater } from './updater';
 import { startAllSavedWatchers, stopAllWatchers } from './watch';
 
@@ -58,8 +58,12 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 
+const isStartupReactivate = hasStartupReactivateFlag(process.argv);
+
 const gotTheLock =
-  process.env.FONTASTIC_DISABLE_SINGLE_INSTANCE === '1' ? true : app.requestSingleInstanceLock();
+  isStartupReactivate || process.env.FONTASTIC_DISABLE_SINGLE_INSTANCE === '1'
+    ? true
+    : app.requestSingleInstanceLock();
 
 if (!gotTheLock) {
   app.quit();
@@ -287,14 +291,23 @@ if (gotTheLock) {
   });
 
   app.whenReady().then(() => {
+    if (isStartupReactivate) {
+      isQuitting = true;
+      runHeadlessStartupReactivation();
+      setTimeout(() => app.quit(), 50);
+      return;
+    }
+
     runMigrations();
+    const startupSettings = getSettings(getDb());
+    syncLoginItemSettings(startupSettings);
     registerFontProtocol();
     registerIpcHandlers(() => mainWindow);
     Menu.setApplicationMenu(null);
     createWindow();
 
     const db = getDb();
-    const settings = getSettings(db);
+    const settings = startupSettings;
 
     if (settings.reactivateOnLaunch && mainWindow) {
       const win = mainWindow;
@@ -354,6 +367,10 @@ if (gotTheLock) {
 app.on('before-quit', () => {
   if (!gotTheLock || isQuitting) return;
   isQuitting = true;
+  if (isStartupReactivate) {
+    closeDb();
+    return;
+  }
   cancelActiveBatchActivation();
 
   try {

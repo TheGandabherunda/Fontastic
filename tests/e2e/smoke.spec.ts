@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect, type Locator, test } from '@playwright/test';
@@ -206,6 +208,10 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
       .first()
       .click();
     await expect(page.getByRole('button', { name: 'Heading font' })).toContainText('TestFont');
+    await page.getByRole('button', { name: 'Body font' }).click();
+    await page.getByRole('textbox', { name: 'Body font search' }).fill('Inter');
+    await page.getByRole('option', { name: /Inter · Google Fonts/i }).click();
+    await expect(page.getByRole('button', { name: 'Body font' })).toContainText('Inter');
     await page.getByRole('button', { name: 'Reset font' }).click();
     await expect(page.getByRole('button', { name: 'Heading font' })).toContainText(
       'System Font (Default)'
@@ -509,6 +515,7 @@ test('Electron app launches, indexes fonts in worker, supports UI workflows, and
     await expect(settingsPane).toBeVisible();
     await expect(breadcrumb).toContainText('Settings & Diagnostics');
     await expect(settingsPane.getByText(/Re-activate fonts on launch/i)).toBeVisible();
+    await expect(settingsPane.getByText(/Load active fonts on system startup/i)).toBeVisible();
     await expect(settingsPane.getByText(/Deactivate all fonts on quit/i)).toBeVisible();
     await expect(settingsPane.getByText(/Show weights & styles separately/i)).toBeVisible();
     await expect(settingsPane.getByText(/Keep deactivated Google Fonts cached/i)).toBeVisible();
@@ -644,6 +651,49 @@ test('Production lockdown blocks DevTools button, IPC, shortcuts, and programmat
     expect(isOpened).toBe(false);
   } finally {
     await electronApp.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Headless --startup-reactivate mode exits cleanly without creating a window', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fontastic-startup-e2e-'));
+  const userDataDir = path.join(tempDir, 'userdata');
+  const logDir = path.join(tempDir, 'logs');
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const env: Record<string, string> = {};
+  for (const [key, val] of Object.entries(process.env)) {
+    if (val !== undefined && key !== 'ELECTRON_RUN_AS_NODE') {
+      env[key] = val;
+    }
+  }
+  env.APPDATA = tempDir;
+  env.FONTASTIC_USER_DATA_DIR = userDataDir;
+  env.FONTASTIC_DB_PATH = path.join(tempDir, 'startup.sqlite');
+  env.FONTASTIC_LOG_DIR = logDir;
+  env.FONTASTIC_ACTIVATION_CACHE_DIR = path.join(tempDir, 'activated-fonts');
+  env.FONTASTIC_GOOGLE_CACHE_DIR = path.join(tempDir, 'google-fonts-cache');
+
+  const req = createRequire(path.join(process.cwd(), 'package.json'));
+  const electronBinary = req('electron') as unknown as string;
+
+  try {
+    const out = execFileSync(
+      electronBinary,
+      [
+        '.',
+        '--startup-reactivate',
+        `--user-data-dir=${userDataDir}`,
+        '--no-sandbox',
+        '--disable-gpu',
+      ],
+      { env, timeout: 15_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    expect(fs.existsSync(path.join(tempDir, 'startup.sqlite'))).toBe(true);
+    const logPath = path.join(logDir, 'main.log');
+    const logContent = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+    expect(`${out}\n${logContent}`).toMatch(/Startup reactivation restored/i);
+  } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

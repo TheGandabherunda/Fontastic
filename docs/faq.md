@@ -4,7 +4,7 @@
 No. Fontastic only reads font files from your indexed folders. Removing a folder or font from Fontastic only removes it from Fontastic's SQLite index — your files on disk are never touched.
 
 ## Do I need Administrator rights to install or activate fonts?
-No. Fontastic installs per-user into your chosen directory and activates fonts without requiring elevation (`AddFontResourceExW` on Windows, `CoreText` on macOS, and user font directories via `fontconfig` on Linux).
+No. Fontastic installs per-user into your chosen directory and activates fonts without requiring elevation (`AddFontResourceExW` on Windows, `CoreText` on macOS, and user font directories via `fontconfig` on Linux). By default, Fontastic also runs a brief silent background startup task at Windows login (`--startup-reactivate`) so active fonts stay loaded across reboots without opening the app window (toggleable under **Settings → Load active fonts on system startup**).
 
 ## Why does a font say "Installed in Windows" or "System"?
 Fonts already installed in your operating system's font directories are managed by the OS itself. Fontastic displays them so you can preview and browse them, while preventing conflicting activation/deactivation.

@@ -47,6 +47,13 @@ export function normalizeFsPath(targetPath: string, platform = process.platform)
   return platform === 'linux' ? resolved : resolved.toLowerCase();
 }
 
+export const STARTUP_REACTIVATE_FLAG = '--startup-reactivate';
+
+/** Detects headless OS startup reactivation flag in process CLI arguments. */
+export function hasStartupReactivateFlag(argv: readonly string[]): boolean {
+  return argv.includes(STARTUP_REACTIVATE_FLAG);
+}
+
 /**
  * Returns a human-readable OS name for user-facing notifications and labels.
  */

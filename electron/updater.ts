@@ -88,6 +88,31 @@ export async function checkForUpdates(): Promise<UpdateStatusEvent> {
   }
 }
 
+export async function downloadUpdate(): Promise<UpdateStatusEvent> {
+  if (!app.isPackaged) {
+    const status: UpdateStatusEvent = {
+      status: 'not-available',
+      version: app.getVersion(),
+      message: 'Update downloads run in packaged release builds.',
+    };
+    sendStatus(status);
+    return status;
+  }
+
+  try {
+    sendStatus({ status: 'downloading', progress: 0 });
+    await autoUpdater.downloadUpdate();
+    const status: UpdateStatusEvent = { status: 'downloaded' };
+    return status;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logError('Update download failed:', msg);
+    const status: UpdateStatusEvent = { status: 'error', message: msg };
+    sendStatus(status);
+    return status;
+  }
+}
+
 export function installUpdate(): boolean {
   if (!app.isPackaged) return false;
   autoUpdater.quitAndInstall();

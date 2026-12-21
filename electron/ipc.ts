@@ -36,7 +36,8 @@ import { getGoogleFontsCacheDir, getOsDisplayName, normalizeFsPath } from './pat
 import { isProductionBuild } from './runtime';
 import { runScanInWorker } from './scanRunner';
 import { getPrimarySystemFontsFolder } from './scanner';
-import { checkForUpdates, installUpdate } from './updater';
+import { checkForUpdates, downloadUpdate, installUpdate } from './updater';
+import { syncLoginItemSettings } from './startup';
 import { startWatcher, stopWatcher } from './watch';
 
 const GITHUB_REPO_URL = 'https://github.com/TheGandabherunda/Fontastic';
@@ -121,6 +122,7 @@ const fontTagSchema = z.object({
 const settingsUpdateSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']).optional(),
   reactivateOnLaunch: z.boolean().optional(),
+  loadActiveFontsOnSystemStartup: z.boolean().optional(),
   deactivateOnQuit: z.boolean().optional(),
   onboardingCompleted: z.boolean().optional(),
   checkUpdatesOnStartup: z.boolean().optional(),
@@ -264,6 +266,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   });
 
   ipcMain.handle('app:check-for-updates', async () => checkForUpdates());
+  ipcMain.handle('app:download-update', async () => downloadUpdate());
   ipcMain.handle('app:install-update', async () => installUpdate());
   ipcMain.handle('app:is-devtools-enabled', async () => !isProductionBuild());
   ipcMain.handle('app:toggle-devtools', async () => {
@@ -310,6 +313,12 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   ipcMain.handle('settings:update', async (_, payload: unknown) => {
     const validated = settingsUpdateSchema.parse(payload);
     const updated = updateSettings(db, validated);
+    if (
+      validated.loadActiveFontsOnSystemStartup !== undefined ||
+      validated.deactivateOnQuit !== undefined
+    ) {
+      syncLoginItemSettings(updated);
+    }
     if (validated.keepGoogleFontsCachedAfterDeactivate === false) {
       pruneInactiveGoogleFontsCache(db, { force: true });
     }

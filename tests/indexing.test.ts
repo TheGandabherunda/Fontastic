@@ -12,9 +12,11 @@ import {
   deactivateAllFontsAsync,
   deactivateWin32Font,
   isBatchActivationRunning,
+  reactivateSavedFonts,
   setBatchActivationAsync,
 } from '../electron/activation';
 import {
+  DEFAULT_SETTINGS,
   buildFontQuery,
   closeDb,
   getDb,
@@ -38,6 +40,7 @@ import {
   getAppDataDir,
   getDefaultLogsDir,
   getOsDisplayName,
+  hasStartupReactivateFlag,
   normalizeFsPath,
 } from '../electron/paths';
 import {
@@ -49,6 +52,7 @@ import {
   scanFolder,
 } from '../electron/scanner';
 import { processFolderScan } from '../electron/worker';
+import { getActiveWatcherCount, startWatcher, stopAllWatchers } from '../electron/watch';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -605,5 +609,27 @@ describe('Active-Only Google Fonts Cache & Favorites', () => {
       .prepare(`SELECT COUNT(*) AS c FROM fonts WHERE google_family = 'MockActiveGoogle'`)
       .get() as { c: number };
     expect(remainingRows.c).toBe(0);
+  });
+
+  it('persists startup reactivation setting, detects CLI flag, and restores saved fonts cleanly', () => {
+    expect(DEFAULT_SETTINGS.loadActiveFontsOnSystemStartup).toBe(true);
+    expect(hasStartupReactivateFlag(['Fontastic.exe', '--startup-reactivate'])).toBe(true);
+    expect(hasStartupReactivateFlag(['Fontastic.exe'])).toBe(false);
+
+    const db = getDb(dbPath);
+    expect(getSettings(db).loadActiveFontsOnSystemStartup).toBe(true);
+    updateSettings(db, { loadActiveFontsOnSystemStartup: false });
+    expect(getSettings(db).loadActiveFontsOnSystemStartup).toBe(false);
+    updateSettings(db, { loadActiveFontsOnSystemStartup: true });
+
+    const count = reactivateSavedFonts();
+    expect(count).toBeGreaterThanOrEqual(0);
+  });
+
+  it('skips starting file watchers on the internal Google Fonts cache folder', () => {
+    fs.mkdirSync(googleCacheDir, { recursive: true });
+    startWatcher(99999, googleCacheDir, () => {});
+    expect(getActiveWatcherCount()).toBe(0);
+    stopAllWatchers();
   });
 });

@@ -341,6 +341,7 @@ export function runMigrations(customPath?: string): number {
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   reactivateOnLaunch: true,
+  loadActiveFontsOnSystemStartup: true,
   deactivateOnQuit: false,
   onboardingCompleted: false,
   checkUpdatesOnStartup: false,
@@ -359,6 +360,9 @@ export function getSettings(db: Database.Database): AppSettings {
     reactivateOnLaunch: map.has('reactivateOnLaunch')
       ? map.get('reactivateOnLaunch') === 'true'
       : DEFAULT_SETTINGS.reactivateOnLaunch,
+    loadActiveFontsOnSystemStartup: map.has('loadActiveFontsOnSystemStartup')
+      ? map.get('loadActiveFontsOnSystemStartup') === 'true'
+      : DEFAULT_SETTINGS.loadActiveFontsOnSystemStartup,
     deactivateOnQuit: map.has('deactivateOnQuit')
       ? map.get('deactivateOnQuit') === 'true'
       : DEFAULT_SETTINGS.deactivateOnQuit,

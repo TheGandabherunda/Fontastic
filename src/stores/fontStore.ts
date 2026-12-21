@@ -398,6 +398,7 @@ export const useFontStore = create<FontStoreState>()(
       settings: {
         theme: 'system',
         reactivateOnLaunch: true,
+        loadActiveFontsOnSystemStartup: true,
         deactivateOnQuit: false,
         onboardingCompleted: false,
         checkUpdatesOnStartup: false,

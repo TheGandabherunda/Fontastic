@@ -988,7 +988,10 @@ export function reactivateSavedFonts(): number {
   let count = 0;
   for (const row of rows) {
     const res = activateWin32Font(row.id, row.file_path, row.postscript_name, false, env);
-    if (res.success) {
+    if (res.alreadyInstalledInWindows) {
+      db.prepare(`UPDATE fonts SET installed_in_windows = 1 WHERE id = ?`).run(row.id);
+      db.prepare(`DELETE FROM activation_state WHERE font_id = ?`).run(row.id);
+    } else if (res.success) {
       count++;
       db.prepare(`UPDATE activation_state SET cache_path = ? WHERE font_id = ?`).run(
         res.cachePath || null,

@@ -29,6 +29,8 @@ import {
 import { cn } from '@/lib/utils';
 import { useFontStore } from '@/stores/fontStore';
 
+const GOOGLE_OPTION_PREFIX = 'google:';
+
 const ALIGN_OPTIONS = [
   { value: 'left', label: 'Left', Icon: AlignLeft },
   { value: 'center', label: 'Center', Icon: AlignCenter },
@@ -206,6 +208,7 @@ export function FontPreviewView() {
   const resolvedTheme = useResolvedTheme();
   const {
     fonts,
+    googleFonts,
     selectedFont,
     selectedGoogleFont,
     selectedFamilyFonts,
@@ -224,6 +227,7 @@ export function FontPreviewView() {
     previewResetVersion,
     variableAxes,
     featureSettings,
+    loadGoogleFonts,
     setPreviewFontSize,
     setPreviewLineHeight,
     setPreviewLinePadding,
@@ -238,6 +242,7 @@ export function FontPreviewView() {
   } = useFontStore(
     useShallow((s) => ({
       fonts: s.fonts,
+      googleFonts: s.googleFonts,
       selectedFont: s.selectedFont,
       selectedGoogleFont: s.selectedGoogleFont,
       selectedFamilyFonts: s.selectedFamilyFonts,
@@ -256,6 +261,7 @@ export function FontPreviewView() {
       previewResetVersion: s.previewResetVersion,
       variableAxes: s.variableAxes,
       featureSettings: s.featureSettings,
+      loadGoogleFonts: s.loadGoogleFonts,
       setPreviewFontSize: s.setPreviewFontSize,
       setPreviewLineHeight: s.setPreviewLineHeight,
       setPreviewLinePadding: s.setPreviewLinePadding,
@@ -315,10 +321,18 @@ export function FontPreviewView() {
         if (active && all.length > 0) setLibraryFonts(all);
       })
       .catch(() => {});
+    if (googleFonts.length === 0) {
+      void loadGoogleFonts();
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [googleFonts.length, loadGoogleFonts]);
+
+  const googleByFamily = React.useMemo(
+    () => new Map(googleFonts.map((g) => [g.family, g])),
+    [googleFonts]
+  );
 
   const fontById = React.useMemo(() => {
     const map = new Map<string, FontItem>();
@@ -331,6 +345,14 @@ export function FontPreviewView() {
 
   React.useEffect(() => {
     if (headingFontKey === '__system__' || headingFontKey === '__subject__') return;
+    if (headingFontKey.startsWith(GOOGLE_OPTION_PREFIX)) {
+      const fam = headingFontKey.slice(GOOGLE_OPTION_PREFIX.length);
+      const gItem = googleByFamily.get(fam);
+      if (!googleFontsOffline && !gItem?.isActive) {
+        ensureGoogleFontStylesheet(fam, gItem?.variants);
+      }
+      return;
+    }
     const picked = fontById.get(headingFontKey);
     if (!picked) return;
     let active = true;
@@ -340,10 +362,18 @@ export function FontPreviewView() {
     return () => {
       active = false;
     };
-  }, [headingFontKey, fontById]);
+  }, [headingFontKey, fontById, googleByFamily, googleFontsOffline]);
 
   React.useEffect(() => {
     if (bodyFontKey === '__system__' || bodyFontKey === '__subject__') return;
+    if (bodyFontKey.startsWith(GOOGLE_OPTION_PREFIX)) {
+      const fam = bodyFontKey.slice(GOOGLE_OPTION_PREFIX.length);
+      const gItem = googleByFamily.get(fam);
+      if (!googleFontsOffline && !gItem?.isActive) {
+        ensureGoogleFontStylesheet(fam, gItem?.variants);
+      }
+      return;
+    }
     const picked = fontById.get(bodyFontKey);
     if (!picked) return;
     let active = true;
@@ -353,7 +383,7 @@ export function FontPreviewView() {
     return () => {
       active = false;
     };
-  }, [bodyFontKey, fontById]);
+  }, [bodyFontKey, fontById, googleByFamily, googleFontsOffline]);
 
   const fontDropdownOptions = React.useMemo(() => {
     const list: Array<{ value: string; label: string }> = [
@@ -368,14 +398,25 @@ export function FontPreviewView() {
     const items = Array.from(fontById.values()).sort(
       (a, b) => a.family.localeCompare(b.family) || (a.weight || 400) - (b.weight || 400)
     );
+    const activeGoogleFamilies = new Set<string>();
     for (const item of items) {
       list.push({
         value: String(item.id),
         label: `${item.family} — ${item.subfamily || 'Regular'}`,
       });
+      if (item.is_google_font === 1) {
+        activeGoogleFamilies.add((item.google_family || item.family).toLowerCase());
+      }
+    }
+    for (const g of googleFonts) {
+      if (activeGoogleFamilies.has(g.family.toLowerCase())) continue;
+      list.push({
+        value: `${GOOGLE_OPTION_PREFIX}${g.family}`,
+        label: `${g.family} · Google Fonts`,
+      });
     }
     return list;
-  }, [fontById, previewSource, selectedGoogleFont, previewTargetGoogleVariant]);
+  }, [fontById, googleFonts, previewSource, selectedGoogleFont, previewTargetGoogleVariant]);
 
   const variationSettings = Object.entries(variableAxes)
     .map(([tag, val]) => `"${tag}" ${val}`)
@@ -394,6 +435,14 @@ export function FontPreviewView() {
         fontFamily: `"${selectedGoogleFont.family}", sans-serif`,
         fontWeight: weight,
         fontStyle: italic ? 'italic' : 'normal',
+        fontFeatureSettings: featureSettings || undefined,
+        fontVariationSettings: variationSettings || undefined,
+      };
+    }
+    if (key.startsWith(GOOGLE_OPTION_PREFIX)) {
+      const fam = key.slice(GOOGLE_OPTION_PREFIX.length);
+      return {
+        fontFamily: `"${fam}", sans-serif`,
         fontFeatureSettings: featureSettings || undefined,
         fontVariationSettings: variationSettings || undefined,
       };
@@ -418,6 +467,13 @@ export function FontPreviewView() {
         family: selectedGoogleFont.family,
         weight: previewTargetGoogleVariant?.weight ?? 400,
         italic: Boolean(previewTargetGoogleVariant?.italic),
+      };
+    }
+    if (key.startsWith(GOOGLE_OPTION_PREFIX)) {
+      return {
+        family: key.slice(GOOGLE_OPTION_PREFIX.length),
+        weight: 400,
+        italic: false,
       };
     }
     const picked = fontById.get(key);
@@ -553,8 +609,9 @@ export function FontPreviewView() {
                 value={headingFontKey}
                 onChange={setHeadingFontKey}
                 options={fontDropdownOptions}
-                searchPlaceholder="Search fonts..."
+                searchPlaceholder="Search local or Google Fonts..."
                 ariaLabel="Heading font"
+                maxVisibleOptions={150}
               />
             </div>
 
@@ -564,8 +621,9 @@ export function FontPreviewView() {
                 value={bodyFontKey}
                 onChange={setBodyFontKey}
                 options={fontDropdownOptions}
-                searchPlaceholder="Search fonts..."
+                searchPlaceholder="Search local or Google Fonts..."
                 ariaLabel="Body font"
+                maxVisibleOptions={150}
               />
             </div>
           </SidebarSection>

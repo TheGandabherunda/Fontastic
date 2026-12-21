@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Automatic silent Windows startup font restoration (`--startup-reactivate`) via login item settings so active fonts reload after system restarts without opening the app window, plus a **Load active fonts on system startup** toggle in Settings
+- Actionable **Download Update**, **Restart & Install**, and **Open Release Page** buttons inside Settings update status banners
+- Google Fonts selection in Specimen Preview Heading and Body dropdowns
+
+### Fixed
+- Prevented `chokidar` file watchers from opening handles on the internal `google-fonts-cache` directory
+- Corrected supported local font extensions documented in `README.md` (`.ttf`, `.otf`, `.ttc`, `.otc`)
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed

@@ -60,6 +60,11 @@
 
 !macro customUnInstall
   ${IfNot} ${isUpdated}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Fontastic"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.fontastic.app"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Fontastic"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.fontastic.app"
+
     ${If} $ClearAppData == "1"
       ${If} $installMode == "all"
         SetShellVarContext current

@@ -26,8 +26,8 @@ Built with Electron, TypeScript (strict), React, Vite, esbuild, Tailwind CSS, Ra
 
 ## Features
 
-- **Non-Destructive Font Management**: Index local font folders (`.ttf`, `.otf`, `.woff`, `.woff2`) without copying, renaming, or modifying source files.
-- **One-Click Activation**: Temporarily activate and deactivate fonts per OS session without administrator privileges (`AddFontResourceExW` on Windows, `CoreText` on macOS, user font directories on Linux).
+- **Non-Destructive Font Management**: Index local font folders (`.ttf`, `.otf`, `.ttc`, `.otc`) without copying, renaming, or modifying source files.
+- **One-Click Activation**: Temporarily activate and deactivate fonts per OS session without administrator privileges (`AddFontResourceExW` on Windows with automatic silent startup restoration across reboots, `CoreText` on macOS, user font directories on Linux).
 - **Google Fonts Integration**: Browse the Google Fonts catalog in a matching virtualized list view — click **Activate** to activate immediately, **Deactivate** to remove from your session and uninstall cached files by default (or opt in under Settings to keep deactivated files cached), or **Star** to bookmark favorites without downloading.
 - **Organization & Discovery**: Filter by category, style, weight range, width, slope, variable/static axes, script, and foundry; organize with Collections, color Tags, Favorites, Duplicates detection, and instant search.
 - **Specimen & Comparison Views**: Live custom pangram/text previews, size slider, OpenType feature inspector, glyph grid, multi-font Compare view, and Specimen Preview studio.

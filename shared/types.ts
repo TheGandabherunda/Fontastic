@@ -167,6 +167,7 @@ export interface WatchEvent {
 export interface AppSettings {
   theme: 'light' | 'dark' | 'system';
   reactivateOnLaunch: boolean;
+  loadActiveFontsOnSystemStartup: boolean;
   deactivateOnQuit: boolean;
   onboardingCompleted: boolean;
   checkUpdatesOnStartup: boolean;
@@ -220,6 +221,7 @@ export interface FontasticAPI {
     reportIssue: () => Promise<{ success: boolean; url: string }>;
     openExternal: (url: string) => Promise<boolean>;
     checkForUpdates: () => Promise<UpdateStatusEvent>;
+    downloadUpdate: () => Promise<UpdateStatusEvent>;
     installUpdate: () => Promise<boolean>;
     isDevToolsEnabled: () => Promise<boolean>;
     toggleDevTools: () => Promise<boolean>;
