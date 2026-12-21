@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Added
 - **SuperSearch Metrics & Filtering**: Extract OpenType `x_height_ratio`, `cap_height_ratio`, and stroke `contrast_level` (`monoline`, `low`, `medium`, `high`), plus expandable SuperSearch filters, license status filters (`Tracked Licenses`, `Expiring ≤ 30d`, `Over Seat Limit`), and Ctrl/Cmd+Click multi-tag `ANY`/`ALL` boolean filtering
 - **Grid View Toggle**: Switch the font library between virtualized List view and responsive specimen Grid cards
