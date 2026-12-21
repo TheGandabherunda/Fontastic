@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-21
+
 ### Changed
 - Enabled Electron `high-dpi-support` and locked Chromium visual zoom limits (`1, 1`) to preserve native sharpness across HiDPI displays
 - Applied global typography antialiasing (`-webkit-font-smoothing: antialiased`, `-moz-osx-font-smoothing: grayscale`, `text-rendering: optimizeLegibility`, `font-kerning: normal`, `font-optical-sizing: auto`) and geometric SVG precision (`shape-rendering: geometricPrecision`)
